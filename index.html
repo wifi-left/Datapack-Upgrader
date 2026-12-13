@@ -1,390 +1,130 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+
     <title>Datapack Commands Updater</title>
-    <link rel="stylesheet" href="./codemirror.css">
-    <link rel="stylesheet" href="./styles.css">
+    <style>
+        body {
+            font-family: 'Segoe UI', 'Consolas', 'Courier New', monospace;
+            margin: 0;
+            background: #1e1e1e;
+            color: #d4d4d4;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1200px;
+            width:calc(100% - 32px);
+            margin: 40px auto;
+            background: #23272e;
+            border-radius: 8px;
+            box-shadow: 0 4px 24px #0008;
+            padding: 32px 32px 24px 32px;
+            border: 1px solid #333;
+        }
+
+        h2 {
+            color: #d7ba7d;
+            font-weight: 400;
+            margin-bottom: 24px;
+            letter-spacing: 1px;
+        }
+        h4 {
+            color: #867e6b;
+            font-weight: 400;
+            margin-bottom: 24px;
+            letter-spacing: 1px;
+        }
+
+        textarea {
+            width: 100%;
+            height: 100px;
+            background: #1e1e1e;
+            color: #d4d4d4;
+            border: 1px solid #333;
+            border-radius: 4px;
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 15px;
+            padding: 12px;
+            resize: vertical;
+            outline: none;
+            transition: border 0.2s;
+            box-sizing: border-box;
+        }
+
+        textarea:focus {
+            border: 1.5px solid #3794ff;
+            background: #23272e;
+        }
+
+        #output {
+            white-space: pre-wrap;
+            font-family: 'Consolas', 'Courier New', monospace;
+            background: #1e1e1e;
+            color: #d4d4d4;
+            border: 1px solid #333;
+            border-radius: 4px;
+            padding: 16px;
+            min-height: 100px;
+            margin-top: 20px;
+            overflow-y: auto;
+            max-height: 300px;
+            box-shadow: 0 2px 8px #0004;
+        }
+
+        button {
+            margin-top: 18px;
+            background: linear-gradient(90deg, #0e639c 60%, #1177bb 100%);
+            color: #fff;
+            border: none;
+            border-radius: 4px;
+            padding: 10px 28px;
+            font-size: 15px;
+            font-family: 'Segoe UI', monospace;
+            cursor: pointer;
+            box-shadow: 0 2px 8px #0002;
+            transition: background 0.2s, box-shadow 0.2s;
+        }
+
+        button:hover,
+        button:focus {
+            background: linear-gradient(90deg, #1177bb 60%, #3794ff 100%);
+            box-shadow: 0 4px 16px #3794ff33;
+        }
+
+        @media (max-width: 800px) {
+            .container {
+                padding: 16px 4vw 12px 4vw;
+            }
+        }
+        a{
+            color:rgb(2, 122, 192);
+            text-decoration: underline;
+            font-weight: bold;
+        }
+        a:focus{
+            text-decoration: none;
+        }
+    </style>
 </head>
 
 <body>
-    <header class="app-header">
-        <div class="brand">
-            <h1 data-i18n="app.title">Datapack Commands Updater</h1>
-            <p id="package-info"></p>
-        </div>
-        <label class="language-picker">
-            <span data-i18n="lang.label">Language</span>
-            <select id="language-select">
-                <option value="zh" data-i18n="lang.zh">中文</option>
-                <option value="en" data-i18n="lang.en">English</option>
-            </select>
-        </label>
-    </header>
-
-    <nav class="tabs" role="tablist">
-        <button class="tab-button active" data-tab="upgrade" data-i18n="tab.upgrade">Upgrade</button>
-        <button class="tab-button" data-tab="translate" data-i18n="tab.translate">Translate</button>
-        <button class="tab-button" data-tab="snbt" data-i18n="tab.snbt">SNBT</button>
-        <button class="tab-button" data-tab="tools" data-i18n="tab.tools">Tools</button>
-    </nav>
-
-    <main>
-        <section class="tab-panel active" data-panel="upgrade">
-            <div class="panel-toolbar">
-                <label class="field">
-                    <span data-i18n="upgrade.version">Source version</span>
-                    <select id="upgrade-version">
-                        <option value="1.20.4">1.20.4 → 1.21</option>
-                        <option value="1.21.4">1.21.4 → 1.21.5</option>
-                    </select>
-                </label>
-                <button id="upgrade-process" class="primary" data-i18n="upgrade.process">Process</button>
-                <button id="upgrade-copy" data-i18n="common.copy">Copy</button>
-                <button id="upgrade-download" data-i18n="common.download">Download</button>
-                <button id="upgrade-clear" data-i18n="common.clear">Clear</button>
-                <label class="file-button">
-                    <span data-i18n="upgrade.addFiles">Choose files</span>
-                    <input id="upgrade-file-input" type="file" multiple accept=".mcfunction,.json,.txt">
-                </label>
-                <label class="checkbox">
-                    <input id="upgrade-diff-toggle" type="checkbox">
-                    <span data-i18n="upgrade.showDiff">Show diff</span>
-                </label>
-            </div>
-            <div class="panel-toolbar" id="upgrade-folder-group">
-                <label class="checkbox">
-                    <input id="upgrade-folder-mode" type="checkbox">
-                    <span data-i18n="status.folderMode">Folder mode</span>
-                </label>
-                <span class="folder-actions hidden" id="upgrade-folder-actions">
-                    <button id="upgrade-pick-input" data-i18n="status.chooseInput">Choose input folder</button>
-                    <button id="upgrade-pick-output" data-i18n="status.chooseOutput">Choose output folder</button>
-                    <button id="upgrade-process-folder" class="primary" data-i18n="status.processFolder">Process folder</button>
-                    <span class="folder-name" id="upgrade-input-name"></span>
-                    <span class="folder-name" id="upgrade-output-name"></span>
-                </span>
-            </div>
-            <p class="hint" data-i18n="upgrade.fileHint">Accepted: .mcfunction, .json, .txt</p>
-            <div class="editor-block" id="upgrade-editor-wrap">
-                <textarea id="upgrade-editor" data-i18n-placeholder="upgrade.inputPlaceholder"></textarea>
-                <div class="drop-overlay" data-i18n="snbt.dragHint">Drop .dat/.nbt/.snbt/.txt files here.</div>
-            </div>
-            <div class="status-line" id="upgrade-status"></div>
-            <div class="warnings-block" id="upgrade-warnings"></div>
-            <div class="results" id="upgrade-results"></div>
-        </section>
-
-        <section class="tab-panel" data-panel="translate">
-            <div class="panel-toolbar">
-                <label class="field">
-                    <span data-i18n="translate.mode">Mode</span>
-                    <select id="translate-mode">
-                        <option value="get" data-i18n="translate.get">get — extract text templates</option>
-                        <option value="reskey" data-i18n="translate.reskey">reskey — replace text with keys</option>
-                        <option value="apply" data-i18n="translate.apply">apply — apply language JSON</option>
-                    </select>
-                </label>
-                <label class="field">
-                    <span data-i18n="translate.format">Text format</span>
-                    <select id="translate-format">
-                        <option value="modern" data-i18n="translate.formatModern">Modern (1.21.5+)</option>
-                        <option value="legacy" data-i18n="translate.formatLegacy">Legacy (1.21–1.21.4)</option>
-                    </select>
-                </label>
-                <label class="field">
-                    <span data-i18n="translate.namespace">Namespace</span>
-                    <input id="translate-namespace" type="text" value="inline"
-                        data-i18n-placeholder="translate.namespacePlaceholder">
-                </label>
-                <button id="translate-process" class="primary" data-i18n="common.process">Process</button>
-                <button id="translate-copy" data-i18n="common.copy">Copy</button>
-                <button id="translate-download" data-i18n="common.download">Download</button>
-                <button id="translate-clear" data-i18n="common.clear">Clear</button>
-                <label class="file-button">
-                    <span data-i18n="translate.addFiles">Choose files</span>
-                    <input id="translate-file-input" type="file" multiple accept=".mcfunction,.json">
-                </label>
-            </div>
-            <div class="panel-toolbar" id="translate-folder-group">
-                <label class="checkbox">
-                    <input id="translate-folder-mode" type="checkbox">
-                    <span data-i18n="status.folderMode">Folder mode</span>
-                </label>
-                <span class="folder-actions hidden" id="translate-folder-actions">
-                    <button id="translate-pick-input" data-i18n="status.chooseInput">Choose input folder</button>
-                    <button id="translate-pick-output" data-i18n="status.chooseOutput">Choose output folder</button>
-                    <button id="translate-process-folder" class="primary" data-i18n="status.processFolder">Process folder</button>
-                    <span class="folder-name" id="translate-input-name"></span>
-                    <span class="folder-name" id="translate-output-name"></span>
-                </span>
-            </div>
-            <p class="hint" data-i18n="translate.fileHint">Accepted: .mcfunction, .json</p>
-            <p class="hint" id="translate-hint"></p>
-            <div class="editor-block" id="translate-editor-wrap">
-                <textarea id="translate-editor" data-i18n-placeholder="translate.inputPlaceholder"></textarea>
-                <div class="drop-overlay" data-i18n="snbt.dragHint">Drop files here.</div>
-            </div>
-            <div class="status-line" id="translate-status"></div>
-            <div class="warnings-block" id="translate-warnings"></div>
-            <div class="results" id="translate-results"></div>
-            <div class="language-panel hidden" id="translate-apply-panel">
-                <div class="result-head">
-                    <strong data-i18n="translate.applyLanguage">Language JSON (key → text)</strong>
-                    <label class="file-button">
-                        <span data-i18n="translate.applyFile">Load JSON</span>
-                        <input id="translate-apply-file" type="file" accept=".json,.lang">
-                    </label>
-                </div>
-                <div class="editor-block" id="translate-apply-wrap">
-                    <textarea id="translate-apply-language"
-                        data-i18n-placeholder="translate.applyPlaceholder"></textarea>
-                </div>
-            </div>
-            <div class="language-panel hidden" id="translate-language-panel">
-                <div class="result-head">
-                    <strong data-i18n="translate.languageJson">Language JSON</strong>
-                    <button id="translate-language-copy" data-i18n="common.copy">Copy</button>
-                    <button id="translate-language-download" data-i18n="translate.downloadLanguage">Download language JSON</button>
-                </div>
-                <pre class="output-block" id="translate-language"></pre>
-            </div>
-        </section>
-
-        <section class="tab-panel" data-panel="snbt">
-            <div class="subtabs">
-                <button class="subtab-button active" data-snbt-tab="editor" data-i18n="snbt.editorTab">Editor</button>
-                <button class="subtab-button" data-snbt-tab="json" data-i18n="snbt.jsonTab">JSON</button>
-            </div>
-
-            <div class="snbt-panel active" data-snbt-panel="editor">
-                <div class="panel-toolbar">
-                    <label class="file-button">
-                        <span data-i18n="snbt.importText">Import text</span>
-                        <input id="snbt-import-text" type="file" accept=".snbt,.txt">
-                    </label>
-                    <label class="file-button">
-                        <span data-i18n="snbt.importBinary">Import binary</span>
-                        <input id="snbt-import-binary" type="file" accept=".dat,.nbt">
-                    </label>
-                    <button id="snbt-text-to-tree" data-i18n="snbt.textToTree">Text → tree</button>
-                    <button id="snbt-tree-to-text" data-i18n="snbt.treeToText">Tree → text</button>
-                    <button id="snbt-format" data-i18n="snbt.format">Format</button>
-                    <button id="snbt-compress" data-i18n="snbt.compress">Compress</button>
-                    <button id="snbt-validate" data-i18n="snbt.validate">Validate</button>
-                    <button id="snbt-clear" data-i18n="snbt.clear">Clear</button>
-                    <button id="snbt-copy" data-i18n="common.copy">Copy</button>
-                    <button id="snbt-export-snbt" data-i18n="snbt.exportSnbt">Export .snbt</button>
-                    <span class="radio-group">
-                        <label class="radio">
-                            <input type="radio" name="snbt-gzip" value="gzip" checked>
-                            <span data-i18n="snbt.gzip">gzip</span>
-                        </label>
-                        <label class="radio">
-                            <input type="radio" name="snbt-gzip" value="raw">
-                            <span data-i18n="snbt.raw">raw</span>
-                        </label>
-                    </span>
-                    <button id="snbt-export-binary" data-i18n="snbt.exportDat">Export gzip .dat</button>
-                </div>
-                <div class="split snbt-editor-split">
-                    <div class="pane editor-pane" id="snbt-editor-wrap">
-                        <textarea id="snbt-editor" data-i18n-placeholder="snbt.editorPlaceholder"></textarea>
-                        <div class="drop-overlay" data-i18n="snbt.dragHint">Drop files here.</div>
-                    </div>
-                    <div class="pane tree-pane">
-                        <div class="tree-columns">
-                            <span></span>
-                            <span data-i18n="snbt.root">Root</span>
-                            <span data-i18n="snbt.type">Type</span>
-                            <span data-i18n="snbt.value">Value</span>
-                            <span></span>
-                        </div>
-                        <div id="snbt-tree" class="tree-host"></div>
-                    </div>
-                </div>
-                <div class="status-line" id="snbt-status"></div>
-            </div>
-
-            <div class="snbt-panel" data-snbt-panel="json">
-                <div class="panel-toolbar">
-                    <span class="radio-group">
-                        <label class="radio">
-                            <input type="radio" name="json-mode" value="plain" checked>
-                            <span data-i18n="json.plain">Plain JSON</span>
-                        </label>
-                        <label class="radio">
-                            <input type="radio" name="json-mode" value="typed">
-                            <span data-i18n="json.typed">Typed JSON</span>
-                        </label>
-                    </span>
-                    <button id="json-snbt-to-json" data-i18n="json.snbtToJson">SNBT → JSON</button>
-                    <button id="json-json-to-snbt" data-i18n="json.jsonToSnbt">JSON → SNBT</button>
-                    <button id="json-format" data-i18n="common.format">Format</button>
-                    <button id="json-validate" data-i18n="common.validate">Validate</button>
-                    <button id="json-copy" data-i18n="common.copy">Copy</button>
-                    <button id="json-download" data-i18n="common.download">Download</button>
-                </div>
-                <p class="hint" id="json-mode-hint"></p>
-                <div class="split json-split">
-                    <div class="pane">
-                        <label class="pane-label">SNBT</label>
-                        <textarea id="json-snbt"></textarea>
-                    </div>
-                    <div class="pane">
-                        <label class="pane-label">JSON</label>
-                        <textarea id="json-json"></textarea>
-                    </div>
-                </div>
-                <div class="status-line" id="json-status"></div>
-            </div>
-        </section>
-
-        <section class="tab-panel" data-panel="tools">
-            <div class="tool-cards" id="tool-cards">
-                <button class="tool-card active" data-tool="chest" data-i18n="tools.chestCard">Chest NBT</button>
-                <button class="tool-card" data-tool="pack" data-i18n="tools.packCard">pack.mcmeta</button>
-                <button class="tool-card" data-tool="components" data-i18n="tools.componentsCard">Text components</button>
-                <button class="tool-card" data-tool="dialog" data-i18n="tools.dialogCard">Dialog designer</button>
-            </div>
-
-            <div class="tool-panel active" data-tool-panel="chest">
-                <h2 data-i18n="tools.chestTitle">Chest NBT → /item replace</h2>
-                <div class="editor-block" id="tools-editor-wrap">
-                    <textarea id="tools-editor" data-i18n-placeholder="tools.chestPlaceholder"></textarea>
-                </div>
-                <div class="panel-toolbar">
-                    <button id="tools-convert" class="primary" data-i18n="tools.convert">Convert</button>
-                    <button id="tools-copy" data-i18n="common.copy">Copy</button>
-                    <button id="tools-clear" data-i18n="common.clear">Clear</button>
-                </div>
-                <pre class="output-block" id="tools-output"></pre>
-                <div class="status-line" id="tools-status"></div>
-            </div>
-
-            <div class="tool-panel" data-tool-panel="pack">
-                <h2 data-i18n="tools.packTitle">pack.mcmeta upgrader</h2>
-                <div class="panel-toolbar">
-                    <label class="field">
-                        <span data-i18n="tools.packTarget">Target format</span>
-                        <select id="pack-target">
-                            <option value="26.3">26.3 (121.0)</option>
-                            <option value="26.4">26.4 (129.0)</option>
-                            <option value="custom" data-i18n="tools.packCustom">Custom</option>
-                        </select>
-                    </label>
-                    <span id="pack-custom-fields" class="hidden">
-                        <label class="field">
-                            <span data-i18n="tools.packMajor">Major</span>
-                            <input id="pack-major" type="number" min="0" step="1" value="82">
-                        </label>
-                        <label class="field">
-                            <span data-i18n="tools.packMinor">Minor</span>
-                            <input id="pack-minor" type="number" min="0" step="1" value="0">
-                        </label>
-                    </span>
-                    <button id="pack-process" class="primary" data-i18n="tools.upgrade">Upgrade</button>
-                    <button id="pack-copy" data-i18n="common.copy">Copy</button>
-                    <button id="pack-download" data-i18n="common.download">Download</button>
-                    <button id="pack-clear" data-i18n="common.clear">Clear</button>
-                    <label class="file-button">
-                        <span data-i18n="tools.chooseFile">Choose file</span>
-                        <input id="pack-file" type="file" accept=".mcmeta,.json">
-                    </label>
-                </div>
-                <p class="hint" data-i18n="tools.packHint">Paste pack.mcmeta JSON. Targets at format 82+ use min_format/max_format; older targets use pack_format.</p>
-                <div class="editor-block" id="pack-editor-wrap">
-                    <textarea id="pack-editor" data-i18n-placeholder="tools.packPlaceholder"></textarea>
-                </div>
-                <div class="status-line" id="pack-status"></div>
-                <pre class="output-block" id="pack-output"></pre>
-            </div>
-
-            <div class="tool-panel" data-tool-panel="components">
-                <h2 data-i18n="tools.componentsTitle">Text component format converter</h2>
-                <div class="panel-toolbar">
-                    <label class="field">
-                        <span data-i18n="tools.direction">Direction</span>
-                        <select id="components-direction">
-                            <option value="legacyToModern" data-i18n="tools.legacyToModern">Legacy → Modern</option>
-                            <option value="modernToLegacy" data-i18n="tools.modernToLegacy">Modern → Legacy</option>
-                        </select>
-                    </label>
-                    <button id="components-process" class="primary" data-i18n="tools.convert">Convert</button>
-                    <button id="components-copy" data-i18n="common.copy">Copy</button>
-                    <button id="components-download" data-i18n="common.download">Download</button>
-                    <button id="components-clear" data-i18n="common.clear">Clear</button>
-                    <label class="file-button">
-                        <span data-i18n="tools.chooseFile">Choose file</span>
-                        <input id="components-file" type="file" accept=".txt,.json,.mcfunction,.snbt">
-                    </label>
-                </div>
-                <p class="hint" data-i18n="tools.componentsHint">Accepts a bare component, an item-component wrapper (custom_name=..., item_name=..., lore=[...]), or a supported command with a trailing component argument.</p>
-                <div class="editor-block" id="components-editor-wrap">
-                    <textarea id="components-editor" data-i18n-placeholder="tools.componentsPlaceholder"></textarea>
-                </div>
-                <div class="status-line" id="components-status"></div>
-                <pre class="output-block" id="components-output"></pre>
-            </div>
-
-            <div class="tool-panel" data-tool-panel="dialog">
-                <h2 data-i18n="tools.dialogTitle">Dialog designer</h2>
-                <div class="panel-toolbar">
-                    <label class="field">
-                        <span data-i18n="tools.dialogType">Dialog type</span>
-                        <select id="dialog-type">
-                            <option value="notice">minecraft:notice</option>
-                            <option value="confirmation">minecraft:confirmation</option>
-                            <option value="multi_action">minecraft:multi_action</option>
-                            <option value="server_links">minecraft:server_links</option>
-                            <option value="dialog_list">minecraft:dialog_list</option>
-                        </select>
-                    </label>
-                    <button id="dialog-new" data-i18n="tools.dialogNew">New</button>
-                    <label class="file-button">
-                        <span data-i18n="tools.dialogImport">Import JSON</span>
-                        <input id="dialog-import" type="file" accept=".json">
-                    </label>
-                    <button id="dialog-export" data-i18n="tools.dialogExport">Export JSON</button>
-                    <button id="dialog-copy" data-i18n="common.copy">Copy</button>
-                    <button id="dialog-validate" class="primary" data-i18n="common.validate">Validate</button>
-                </div>
-                <div class="dialog-layout">
-                    <section class="dialog-pane dialog-form-pane">
-                        <h3 data-i18n="tools.dialogForm">Form</h3>
-                        <div id="dialog-form"></div>
-                    </section>
-                    <section class="dialog-pane dialog-preview-pane">
-                        <h3 data-i18n="tools.dialogPreview">Preview</h3>
-                        <div id="dialog-preview" class="dialog-preview"></div>
-                        <div id="dialog-log" class="dialog-log"></div>
-                    </section>
-                    <aside class="dialog-pane dialog-text-pane">
-                        <div class="dialog-subhead">
-                            <h3 data-i18n="tools.dialogTextTitle">Translatable text</h3>
-                            <button id="dialog-text-copy" data-i18n="tools.dialogCopyText">Copy list</button>
-                        </div>
-                        <div id="dialog-text-list" class="dialog-text-list"></div>
-                    </aside>
-                </div>
-                <h3 data-i18n="tools.dialogJson">Dialog JSON</h3>
-                <div class="editor-block" id="dialog-json-wrap">
-                    <textarea id="dialog-json" data-i18n-placeholder="tools.dialogJsonPlaceholder"></textarea>
-                </div>
-                <div class="panel-toolbar">
-                    <button id="dialog-apply-json" data-i18n="tools.dialogApply">Apply JSON</button>
-                    <button id="dialog-refresh-json" data-i18n="tools.dialogRefreshJson">Refresh JSON</button>
-                </div>
-                <div class="status-line" id="dialog-status"></div>
-            </div>
-        </section>
-    </main>
-
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
-
+    <div class="container">
+        <h2>Upgrade Your Datapack Commands</h2>
+        <h4 id="package-info">Author: wifi_left</h4>
+        <textarea id="input" placeholder="Put your commands here."></textarea>
+        <br>
+        <button id="process_1">Process (1.20.4->1.21)</button>
+        <button id="process_2">Process (1.21.4->1.21.5)</button>
+        <button id="process_3">TOOLS: Chest NBT to /item replace</button>
+        <div id="output"></div>
+        <div id="debug"></div>
+    </div>
     <script src="./index.js"></script>
 </body>
 
 </html>
+</div>
