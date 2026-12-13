@@ -1,5 +1,39 @@
 
 
+const TWO_32 = BigInt(32);
+const MASK_32 = BigInt(0xFFFFFFFF);
+const MASK_64 = (BigInt(1) << BigInt(64)) - BigInt(1);
+const MIN_64 = -(BigInt(1) << BigInt(63));
+const MAX_64 = (BigInt(1) << BigInt(63)) - BigInt(1);
+
+// Browserify's Buffer polyfill may not implement the BigInt methods. These
+// helpers fall back to two 32-bit reads/writes, which works in Node and the
+// browser bundle.
+function readBigInt64BE(buffer, offset) {
+    if (typeof buffer.readBigInt64BE === "function") {
+        return buffer.readBigInt64BE(offset);
+    }
+    const high = buffer.readInt32BE(offset);
+    const low = buffer.readUInt32BE(offset + 4);
+    return (BigInt(high) << TWO_32) | BigInt(low);
+}
+
+function writeBigInt64BE(buffer, value, offset) {
+    if (typeof buffer.writeBigInt64BE === "function") {
+        buffer.writeBigInt64BE(value, offset);
+        return;
+    }
+    const big = typeof value === "bigint" ? value : BigInt(Math.floor(value));
+    if (big < MIN_64 || big > MAX_64) {
+        throw new RangeError("The value of \"value\" is out of range");
+    }
+    const unsigned = big & MASK_64;
+    const high = Number((unsigned >> TWO_32) & MASK_32) | 0;
+    const low = Number(unsigned & MASK_32);
+    buffer.writeInt32BE(high, offset);
+    buffer.writeUInt32BE(low, offset + 4);
+}
+
 /**
  * 数值转Buffer（Java大端序格式）
  */
@@ -49,12 +83,7 @@ class JavaBufferUtils {
      */
     static toLong(value) {
         const buf = Buffer.alloc(8);
-        if (typeof value === 'bigint') {
-            buf.writeBigInt64BE(value, 0);
-        } else {
-            // 转换为BigInt，确保正确处理64位
-            buf.writeBigInt64BE(BigInt(Math.floor(value)), 0);
-        }
+        writeBigInt64BE(buf, value, 0);
         return buf;
     }
 
@@ -121,7 +150,7 @@ class JavaBufferUtils {
      * @returns {bigint}
      */
     static fromLong(buffer, offset = 0) {
-        return buffer.readBigInt64BE(offset);
+        return readBigInt64BE(buffer, offset);
     }
 
     /**
@@ -207,4 +236,4 @@ class JavaBufferUtils {
         return Buffer.concat(buffers);
     }
 }
-module.exports = { JavaBufferUtils }
+module.exports = { JavaBufferUtils, readBigInt64BE, writeBigInt64BE }

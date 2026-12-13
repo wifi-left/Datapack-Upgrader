@@ -1,6 +1,6 @@
-const { NBTFILE_PARSER, NBTFILE_SAVER, MCNBT, NBTFILE_SNBT_TOOL, MCAFILE_PARSER, MCAFILE_SAVER } = require("./nbtfile_lib.js");
+const { NBTFILE_PARSER, NBTFILE_SAVER, MCNBT, NBTFILE_SNBT_TOOL, MCAFILE_PARSER, MCAFILE_SAVER } = require("./src/nbt/nbtfile_lib.js");
 const fs = require("fs");
-const { NBTools } = require("./NBTool.js");
+const { NBTools } = require("./src/nbt/NBTool.js");
 function sleep(ms) {
     // 创建共享内存和视图
     const buffer = new SharedArrayBuffer(4);

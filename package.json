@@ -4,29 +4,37 @@
   "description": "Upgrade your datapack from older version to newwer version",
   "main": "index.js",
   "scripts": {
-    "test": "npm install && node index.js -debug -i sample/updater_1_20 debug/updater_1_20 -y",
-    "test2": "node index.js -debug -v 1.21.4 -i \"sample/updater_1_21_4\" \"debug/updater_1_21_4\" -y",
-    "test3": "node index_translate.js -debug reskey -i \"sample/translation\" \"debug/translation\" \"debug/translation/output.json\" -y",
-    "test4": "node index_translate.js -debug -norepeat -enablebinary reskey -i \"sample/translation\" \"debug/translation\" \"debug/translation/output.json\" -y",
+    "test": "node --test test/",
+    "test:smoke": "node index.js upgrade -i sample/updater_1_20 -o debug/updater_1_20 --force",
+    "test2": "node index.js upgrade --from 1.21.4 -i \"sample/updater_1_21_4\" -o \"debug/updater_1_21_4\" --force",
+    "test3": "node index.js translate reskey -i \"sample/translation\" -o \"debug/translation\" -l \"debug/translation/output.json\" --force",
+    "test4": "node index.js translate reskey --binary --no-repeat -i \"sample/translation\" -o \"debug/translation\" -l \"debug/translation/output.json\" --force",
     "test5": "node nbtfile_lib_tester.js",
-    "translate_cli": "node index_translate.js -debug",
-    "run": "node index.js",
-    "help": "node index.js -h",
-    "debug": "node index.js -debug",
+    "translate_cli": "node index.js translate --interactive",
+    "run": "node index.js --interactive",
+    "help": "node index.js --help",
+    "debug": "node index.js upgrade --debug --interactive",
     "build_web": "sh ./build_web.sh"
   },
   "bin": {
     "mccmdupdater": "./index.js"
   },
   "files": [
-    "*.js"
+    "index.js",
+    "src/",
+    "tools/"
   ],
   "author": "wifi_left",
   "license": "ISC",
   "homepage": "https://github.com/wifi-left/Datapack-Upgrader",
   "dependencies": {
     "graceful-fs": "4.2.11",
-    "lz4": "0.6.5",
     "readline-sync": "1.4.10"
+  },
+  "devDependencies": {
+    "browserify": "^17.0.1",
+    "codemirror": "^5.65.21",
+    "diff": "^5.2.2",
+    "fflate": "^0.8.4"
   }
 }

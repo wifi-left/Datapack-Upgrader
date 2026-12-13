@@ -1,8 +1,14 @@
-const fs = require("graceful-fs");
+// Lazy Node fs: the browser bundle must never execute the Node shim.
+let nodeFs = null;
+function getFs() {
+    if (nodeFs == null) nodeFs = require("graceful-fs");
+    return nodeFs;
+}
+
 const pathLib = require("path");
 const zlib = require("zlib");
-const lz4 = require("lz4");
-const Stream = require('stream');
+const { decodeBlockStream } = require("./lz4.js");
+const { getNbtContent, getNbtType } = require("./snbt.js");
 const NBTStream  = require("./nbtstream.js");
 const { JavaBufferUtils } = require("./java_buffer_utils.js");
 
@@ -14,51 +20,7 @@ const JAVA_CONSTANTS = {
     // 其他常量...
 };
 
-class BufferPool {
-    constructor() {
-        this.pool = new Map();
-    }
 
-    // 获取合适大小的 Buffer
-    allocate(size) {
-        // 按大小分组，使用 2 的幂次方对齐以减少碎片
-        const alignedSize = Math.pow(2, Math.ceil(Math.log2(size)));
-
-        if (!this.pool.has(alignedSize)) {
-            this.pool.set(alignedSize, []);
-        }
-
-        const pool = this.pool.get(alignedSize);
-        if (pool.length > 0) {
-            const buffer = pool.pop();
-            buffer.fill(0); // 清空重用
-            return buffer.slice(0, size);
-        }
-
-        return Buffer.alloc(size);
-    }
-
-    // 回收 Buffer
-    release(buffer) {
-        const size = buffer.length;
-        const alignedSize = Math.pow(2, Math.ceil(Math.log2(size)));
-
-        if (!this.pool.has(alignedSize)) {
-            this.pool.set(alignedSize, []);
-        }
-
-        const pool = this.pool.get(alignedSize);
-        // 限制池大小，避免无限增长
-        if (pool.length < 10) {
-            pool.push(Buffer.from(buffer));
-        }
-    }
-
-    clear() {
-        this.pool.clear();
-    }
-}
-const bufferPool = new BufferPool();
 
 
 const NBTFILE_SNBT_TOOL = {
@@ -152,153 +114,18 @@ const NBTFILE_SNBT_TOOL = {
         return __pack(MCNBT);
     },
     ToMCNBT: function (SNBTObject) {
-        function __getNbtContent(nbttext) {
-            if (nbttext === undefined) return undefined;
-            if (typeof nbttext === 'boolean') return nbttext;
-            if (typeof nbttext === 'object') {
-                if (Array.isArray(nbttext)) {
-                    if (nbttext.length >= 1) {
-                        if (typeof (nbttext[0]) === 'string') {
-                            if (nbttext[0].startsWith("B;") || nbttext[0].startsWith("I;") || nbttext[0].startsWith("L;")) {
-                                nbttext[0] = nbttext[0].substring(2);
-                                for (let i = 0; i < nbttext.length; i++) {
-                                    nbttext[i] = __getNbtContent(nbttext[i]);
-                                }
-                            }
-                        }
-                    }
-                }
-                return nbttext;
-            }
-            if (typeof (nbttext) !== 'string') return nbttext;
-            if (nbttext.startsWith("\"")) {
-                return JSON.parse(nbttext);
-            } else if (nbttext.startsWith("'")) {
-                return (nbttext.substring(1, nbttext.length - 1).replaceAll("\\\\", "\\"));
-            }
-            if (nbttext.length <= 1) return nbttext;
-
-            if (('0' > nbttext[0] || nbttext[0] > '9') && (nbttext[0] != '-' && nbttext[0] != "."))
-                return nbttext;
-
-            switch (nbttext[nbttext.length - 1]) {
-                case 's':
-                case 'S':
-                case 'b':
-                case 'B':
-                    return parseInt(nbttext.substring(0, nbttext.length - 1));
-                case 'l':
-                case 'L':
-                    return BigInt(nbttext.substring(0, nbttext.length - 1));
-                case 'f':
-                case 'F':
-                case 'd':
-                case 'D':
-                    return parseFloat(nbttext.substring(0, nbttext.length - 1));
-                default:
-                    if (nbttext[0] == '.') nbttext = "0" + nbttext;
-
-                    // console.log()
-                    let floatN = parseFloat(nbttext);
-                    return floatN;
-            }
-        }
-        function __getNbtType(nbttext) {
-
-            if (typeof (nbttext) === 'boolean') return 'byte';
-            if (typeof (nbttext) === 'object') {
-                if (Array.isArray(nbttext)) {
-                    if (nbttext.length >= 1) {
-                        if (typeof (nbttext[0]) === 'string') {
-                            if (nbttext[0].startsWith("B;")) return 'byte_array';
-                            if (nbttext[0].startsWith("I;")) return 'int_array';
-                            if (nbttext[0].startsWith("L;")) return 'long_array';
-
-                            // || nbttext[0].startsWith("I;") || nbttext[0].startsWith("L;")) {
-
-
-                        }
-                    }
-                    return 'list';
-                }
-                return 'compound';
-
-            }
-            if (typeof (nbttext) !== 'string') {
-                if (typeof (nbttext) == 'number') {
-                    if (parseInt(nbttext) == nbttext)
-                        return 'int';
-                    else return 'double';
-                }
-                if (typeof (nbttext) == 'bigint') return 'long';
-            }
-            if (nbttext.startsWith("\"")) {
-                return 'string';
-            } else if (nbttext.startsWith("'")) {
-                return 'string';
-            }
-            if (nbttext.length > 2)
-                if (('0' > nbttext[0] || nbttext[0] > '9') && nbttext[0] != '-' && nbttext[0] != '.') {
-                    return 'string';
-                }
-            if (nbttext[0] == '.') nbttext = "0" + nbttext;
-            let intN = null;
-            let floatN = null;
-            let tempStr = nbttext;
-            switch (nbttext[nbttext.length - 1]) {
-                case 'b':
-                case 'B':
-                    tempStr = nbttext.substring(0, nbttext.length - 1);
-                    intN = parseInt(tempStr);
-                    if (intN != tempStr) return 'string'
-                    return 'byte';
-                case 's':
-                case 'S':
-                    tempStr = nbttext.substring(0, nbttext.length - 1);
-                    intN = parseInt(tempStr);
-                    if (intN != tempStr) return 'string'
-                    return 'short';
-                case 'l':
-                case 'L':
-                    tempStr = nbttext.substring(0, nbttext.length - 1);
-                    intN = parseInt(tempStr);
-                    if (intN != tempStr) return 'string'
-                    return 'long';
-                case 'f':
-                case 'F':
-                    if (nbttext[0] == '.') nbttext = "0" + nbttext;
-                    else if (nbttext[0] == '-' && nbttext[1] == '.') nbttext = "-0" + nbttext.substring(1);
-
-                    tempStr = nbttext.substring(0, nbttext.length - 1);
-                    if (tempStr[tempStr.length - 1] == '.') tempStr.substring(0, tempStr.length - 1);
-                    intN = parseFloat(tempStr);
-                    if (intN != tempStr) return 'string'
-                    return 'float';
-                case 'D':
-                case 'd':
-                    if (nbttext[0] == '.') nbttext = "0" + nbttext;
-                    else if (nbttext[0] == '-' && nbttext[1] == '.') nbttext = "-0" + nbttext.substring(1);
-
-                    tempStr = nbttext.substring(0, nbttext.length - 1);
-                    if (tempStr[tempStr.length - 1] == '.') tempStr.substring(0, tempStr.length - 1);
-                    intN = parseFloat(tempStr);
-                    if (intN != tempStr) return 'string';
-                    return 'double';
-                default:
-                    if (nbttext[0] == '.') nbttext = "0" + nbttext;
-                    intN = parseInt(nbttext);
-                    floatN = parseFloat(nbttext);
-                    if (floatN != nbttext) return 'unknown';
-                    return (intN == floatN ? 'int' : 'double');
-            }
-        }
         function __decode(NbtObject) {
 
             if (NbtObject == null) return null;
-            let type = __getNbtType(NbtObject);
+            let type = getNbtType(NbtObject);
+            if (type === 'boolean') type = 'byte';
             let rt = new MCNBT(type, "");
 
-            let val = __getNbtContent(NbtObject);
+            const emptyTypedArray = Array.isArray(NbtObject) &&
+                NbtObject.length === 1 &&
+                typeof NbtObject[0] === 'string' &&
+                /^[BIL];$/.test(NbtObject[0]);
+            let val = emptyTypedArray ? [] : getNbtContent(NbtObject);
             let subtype = null;
             switch (type) {
                 case 'int_array':
@@ -324,16 +151,16 @@ const NBTFILE_SNBT_TOOL = {
                     let listType = null;
                     for (let i = 0; i < NbtObject.length; i++) {
                         if (listType == null) {
-                            listType = __getNbtType(NbtObject[i]);
+                            listType = getNbtType(NbtObject[i]);
 
-                        } else if (listType != __getNbtType(NbtObject[i])) {
+                        } else if (listType != getNbtType(NbtObject[i])) {
                             isComplicated = true;
                             break;
                         }
                     }
                     for (let i = 0; i < NbtObject.length; i++) {
                         if (isComplicated) {
-                            if (__getNbtType(NbtObject[i]) == 'compound') {
+                            if (getNbtType(NbtObject[i]) == 'compound') {
                                 NbtObject[i] = __decode(NbtObject[i]);
                             } else {
                                 NbtObject[i] = new MCNBT("compound", { "": __decode(NbtObject[i]) });
@@ -557,7 +384,7 @@ function NBTFILE_PARSER(data = null) {
     }
 
     this.try_load_file_with_gzip = function (path) {
-        let dt = fs.readFileSync(path);
+        let dt = getFs().readFileSync(path);
 
         try {
             return this.load_from_gzip_data(dt);
@@ -569,7 +396,7 @@ function NBTFILE_PARSER(data = null) {
 
     }
     this.load_file_with_gzip = function (path) {
-        return this.load_from_gzip_data(fs.readFileSync(path));
+        return this.load_from_gzip_data(getFs().readFileSync(path));
     }
     this.parse = function () {
         try {
@@ -585,11 +412,20 @@ function NBTFILE_PARSER(data = null) {
         for (let i = 0; i < buffers.length; i++) {
             t = t + buffers[i] + "\r\n";
         }
-        fs.writeFileSync(path, t);
+        getFs().writeFileSync(path, t);
     }
     function __parse(data) {
         let i = 0;
+        function ensure(length) {
+            if (!Number.isInteger(length) || length < 0) {
+                throw new Error(`Invalid NBT read length: ${length}`);
+            }
+            if (i + length > data.length) {
+                throw new Error(`Unexpected end of NBT data at offset ${i}: needed ${length} bytes, ${data.length - i} available`);
+            }
+        }
         function read_type() {
+            ensure(1);
             let type = data[i];
             i++;//下一位
             return type;
@@ -598,12 +434,14 @@ function NBTFILE_PARSER(data = null) {
             return read_string();
         }
         function read_string() {
+            ensure(2);
             let tag_length = null;
             let a = data[i];
             i += 1;
             let b = data[i];
             i += 1;
             tag_length = a * 256 + b;
+            ensure(tag_length);
             let tag_name = Buffer.alloc(tag_length, 0);
 
             data.copy(tag_name, 0, i, i + tag_length);
@@ -611,13 +449,18 @@ function NBTFILE_PARSER(data = null) {
             return tag_name;
         }
         function read_bytes_with_length(length) {
+            ensure(length);
             let __res = Buffer.alloc(length);
             data.copy(__res, 0, i, i + length);
             i += length;
             return __res;
         }
         function read_array_length() {
-            return JavaBufferUtils.fromInt(read_bytes_with_length(4));
+            const length = JavaBufferUtils.fromInt(read_bytes_with_length(4));
+            if (length < 0) {
+                throw new Error(`Invalid NBT array length: ${length}`);
+            }
+            return length;
         }
         function split_buffers(buf, len, type) {
             let __res = new Array();
@@ -637,6 +480,12 @@ function NBTFILE_PARSER(data = null) {
         function read_list() {
             let type = read_type();
             let len = read_array_length();
+            if (type === 0 && len > 0) {
+                throw new Error(`Invalid NBT list: element type 0 with length ${len}`);
+            }
+            if (len > data.length - i) {
+                throw new Error(`Invalid NBT list length: ${len} elements exceed the remaining ${data.length - i} bytes`);
+            }
             let __res = new Array();
             for (let i = 0; i < len; i++) {
                 __res.push(read_specific_data(type));
@@ -780,7 +629,7 @@ class NBTFILE_SAVER {
      * @returns {NBTFileSaver} 返回实例本身以支持链式调用
      */
     fromMCNBT(data) {
-        this.rawData = this.#pack(data);
+        this.rawData = this._pack(data);
         return this;
     }
 
@@ -790,7 +639,7 @@ class NBTFILE_SAVER {
      * @returns {NBTFileSaver} 返回实例本身以支持链式调用
      */
     save_with_gzip(path) {
-        fs.writeFileSync(path, this.getGzipRaw());
+        getFs().writeFileSync(path, this.getGzipRaw());
         return this;
     }
 
@@ -800,7 +649,7 @@ class NBTFILE_SAVER {
      * @returns {NBTFileSaver} 返回实例本身以支持链式调用
      */
     save_nogzip(path) {
-        fs.writeFileSync(path, this.getRaw());
+        getFs().writeFileSync(path, this.get_raw());
         return this;
     }
 
@@ -825,7 +674,7 @@ class NBTFILE_SAVER {
      * @param {string} type - 类型名称
      * @returns {number} 类型ID
      */
-    #getTypeId(type) {
+    _getTypeId(type) {
         return this.TAG_TYPES[type] || 0;
     }
 
@@ -834,7 +683,7 @@ class NBTFILE_SAVER {
      * @param {Object} data - MCNBT对象
      * @returns {Buffer} 打包后的二进制数据
      */
-    #pack(data) {
+    _pack(data) {
         const bufs = new NBTStream();
         
         /**
@@ -844,7 +693,7 @@ class NBTFILE_SAVER {
          */
         const parseMain = (tag, name) => {
             const type = tag.getType();
-            const typeId = this.#getTypeId(type);
+            const typeId = this._getTypeId(type);
             const nameBuf = Buffer.from(name, 'utf8');
             const nameLen = nameBuf.length;
             
@@ -925,7 +774,7 @@ class NBTFILE_SAVER {
             
             if (listLen > 0) {
                 elementType = list[0].getType();
-                typeId = this.#getTypeId(elementType);
+                typeId = this._getTypeId(elementType);
             }
             
             bufs.write(Buffer.from([typeId]));
@@ -981,7 +830,7 @@ function MCAFILE_PARSER(data = null) {
     }
     this.load_file = function (path) {
         this.path = path;
-        return this.load_from_raw_data(fs.readFileSync(this.path));
+        return this.load_from_raw_data(getFs().readFileSync(this.path));
     }
     this.parse_header = function () {
         this.headers = __parse_header(this.content);
@@ -1016,11 +865,11 @@ function MCAFILE_PARSER(data = null) {
     function __parse_region(data, regioninfo, path = null) {
         let dat = Buffer.from(data);
         if (regioninfo.offset < 2) {
-            throw new Error(`Region data has invalid sector at index: (${x},${z}); sector ${offset} overlaps with header`);
+            throw new Error(`Region data has invalid sector at index: (${regioninfo.x},${regioninfo.z}); sector ${regioninfo.offset} overlaps with header`);
 
         }
         if (regioninfo.offset == 0) {
-            throw new Error(`Region data has invalid sector at index: (${x},${z}); sector ${offset} overlaps with header`);
+            throw new Error(`Region data has invalid sector at index: (${regioninfo.x},${regioninfo.z}); sector ${regioninfo.offset} overlaps with header`);
         }
         if (regioninfo.bufferOffset >= dat.length) {
             throw new Error(`Region data has an invalid sector at index: $(${regioninfo.x},${regioninfo.z}); sector ${regioninfo.offset} is out of bounds`);
@@ -1048,9 +897,8 @@ function MCAFILE_PARSER(data = null) {
                         return `c.${regioninfo.x}.${regioninfo.z}.mcc`;
                 }();
                 let mccpath = pathLib.join(dir, mccfname);
-                if (fs.existsSync(mccpath)) {
-                    tdata = fs.readFileSync(mccpath);
-                    tdata = read_bytes_with_length(tdata, 5, tdata.length - 5);
+                if (getFs().existsSync(mccpath)) {
+                    tdata = getFs().readFileSync(mccpath);
                 }
             } else {
                 tdata = [];
@@ -1073,12 +921,7 @@ function MCAFILE_PARSER(data = null) {
         } else if (compressType == 3) {
             // 不压缩
         } else if (compressType == 4) {
-            try {
-                const decompressedData = lz4.decode(tdata);
-                tdata = decompressedData;
-            } catch (error) {
-                throw new Error('Unzip error (LZ4): ', error);
-            }
+            tdata = decodeBlockStream(tdata);
         } else {
             throw new Error(`Unsupport compress algorithm type ${compressType}!`);
         }
@@ -1137,7 +980,7 @@ function MCAFILE_SAVER(headers) {
         return __save(this.headers, null, compressAlgorithm);
     }
     this.save_to_file = function (path, compressAlgorithm = 2) {
-        fs.writeFileSync(path, __save(this.headers, path, compressAlgorithm));
+        getFs().writeFileSync(path, __save(this.headers, path, compressAlgorithm));
     }
     function __save(headers, path = undefined, compressAlgorithm = 2) {
         function __compress(data, compressType = 2) {
@@ -1162,13 +1005,7 @@ function MCAFILE_SAVER(headers) {
                 // 不压缩
                 return data;
             } else if (compressType == 4) {
-                try {
-                    const decompressedData = lz4.encode(data);
-                    return decompressedData;
-                } catch (error) {
-                    console.error(error);
-                    throw new Error('Enzip error (LZ4): ');
-                }
+                throw new Error("Writing LZ4 region chunks is not supported; use deflate/zlib instead.");
             } else {
                 throw new Error(`Unsupport compress algorithm type ${compressType}!`);
             }
@@ -1188,7 +1025,7 @@ function MCAFILE_SAVER(headers) {
             let headerOffset = (headers[i].z * 32 + headers[i].x) * 4;
             let dt = headers[i].data;
             // 4096+headerOffset
-            if (headers[i].timestamp == null) headers[i].timestamp = Date.now();
+            if (headers[i].timestamp == null) headers[i].timestamp = Math.floor(Date.now() / 1000);
             JavaBufferUtils.toInt(headers[i].timestamp).copy(timestampBuffer, headerOffset, 0, 4);
             dt = __compress(dt, compressAlgorithm);
             let tdt = Buffer.alloc(dt.length + 5);
@@ -1223,9 +1060,7 @@ function MCAFILE_SAVER(headers) {
                             return `c.${headers[i].x}.${headers[i].z}.mcc`;
                     }();
                     let mccpath = pathLib.join(dir, mccfname);
-                    let wdt = Buffer.alloc(dt.length + 5);
-                    dt.copy(wdt, 5, 0, dt.length);
-                    fs.writeFileSync(mccpath, wdt);
+                    getFs().writeFileSync(mccpath, dt);
                     dataStoredLen = 1;
                     tdt = Buffer.from([0, 0, 0, 1, 128]);
                     tdt[4] = compressAlgorithm + 128;

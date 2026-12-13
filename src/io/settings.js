@@ -10,10 +10,12 @@ var Settings = {
     noWarnings: false,
     beforeLog_once: null,
     result: null,
+    applyTextMap: null,
     warningMessagesRaw: "",
     relativeFilePath: null,
     noRepeat:false,
-    enableBinary:false
+    enableBinary:false,
+    translateFormat: "modern"
 };
 function writeLine(...lines) {
     for (let i = 0; i < lines.length; i++) {

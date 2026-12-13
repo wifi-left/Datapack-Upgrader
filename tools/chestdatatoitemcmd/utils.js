@@ -1,5 +1,5 @@
-const { NBTools, getNbtContent } = require("../../NBTool.js")
-const { toItemText } = require("../../mccommand.js")
+const { NBTools, getNbtContent } = require("../../src/nbt/NBTool.js")
+const { toItemText } = require("../../src/command/mccommand.js")
 try {
     function chestDataToItemCmd(inputNBT) {
         data = NBTools.ParseNBT(inputNBT);

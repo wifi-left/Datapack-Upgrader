@@ -1,5 +1,5 @@
-const NBTools = require("./NBTool.js").NBTools;
-const { warpComponentValue } = require("./NBTool.js");
+const NBTools = require("../nbt/NBTool.js").NBTools;
+const { warpComponentValue } = require("../nbt/NBTool.js");
 function parseCommand(cmd) {
     if (cmd.startsWith("#")) return [cmd];
     if (typeof (cmd) != "string") throw SyntaxError("Not a String object!");
@@ -301,17 +301,6 @@ function parseItemArg(item) {
     }
     return { id: itemId, components: cop.components, splitCharForComponents: cop.splitCharForComponents, tags: NBTools.ParseNBT(tAcs.tags) }
 }
-function parseEntityArg(entity) {
-    let idxNbt = entity.indexOf("{");
-
-    let itemId = entity;
-    if (idxNbt == -1) return { id: entity };
-
-    itemId = entity.substring(0, idxNbt);
-    // 分离tag
-    let tags = item.substring(idx);
-    return { id: itemId, tags: NBTools.ParseNBT(tags) }
-}
 function parseBlockArg(Block) {
     let idxNbt = Block.indexOf("{");
     let idx = Block.indexOf("[");
@@ -327,6 +316,7 @@ function parseBlockArg(Block) {
     let tagAndComponent = Block.substring(idx);
     let tAcs = splitTagAndComponents(tagAndComponent);
     let cop = parseComponents(tAcs.components);
+    if (cop == null) cop = { components: null, splitCharForComponents: null };
     return { id: itemId, components: cop.components, tags: NBTools.ParseNBT(tAcs.tags) }
 }
 function parseComponents(components) {

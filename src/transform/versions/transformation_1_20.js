@@ -1,7 +1,9 @@
-const { writeLine, writeDebugLine } = require("../inputSystem.js");
-const { ERROR_MESSAGES } = require("../ErrorMessages.js");
-const { defaultOrValue, parseCommand, parseSelectorArg, parseItemArg, parseBlockArg, toItemText, deleteNameSpace, toSelectorText } = require("../mccommand.js");
-const { NBTools, getNbtContent, warpKey } = require("../NBTool.js");
+const { writeLine, writeDebugLine } = require("../../io/settings.js");
+const { ERROR_MESSAGES } = require("../../io/messages.js");
+const { defaultOrValue, parseCommand, parseSelectorArg, parseItemArg, parseBlockArg, toItemText, deleteNameSpace, toSelectorText } = require("../../command/mccommand.js");
+const { NBTools, getNbtContent, warpKey, getNbtType } = require("../../nbt/NBTool.js");
+const { componentKeyWithNamespace } = require("../shared/componentKey.js");
+const { createDataPathHelpers } = require("../shared/dataPath.js");
 
 const ENCHANTMENTS_TRANSFORMATION = { "sweeping": "sweeping_edge", "minecraft:sweeping": "minecraft:sweeping_edge" }
 const ARRTIBUTEOPERATION_TRANSFORMATION = { "0": "add_value", "1": "add_multiplied_base", "2": "add_multiplied_total" }
@@ -9,7 +11,7 @@ const FIREWORK_TRANSFORMATION = { "0": "small_ball", "1": "large_ball", "2": "st
 const FLAGSCOLOR_TRANSFORMATION = { "0": "white", "1": "orange", "2": "magenta", "3": "light_blue", "4": "yellow", "5": "lime", "6": "pink", "7": "gray", "8": "light_gray", "9": "cyan", "10": "purple", "11": "blue", "12": "brown", "13": "green", "14": "red", "15": "black" }
 const ITEMSLOT_TRANSFORMATION = { "horse.armor": "armor.body" }
 const MAP_TRANSFORMATION = {
-    "0": "player", "1": "frame", "2": "red_marker", "3": "blue_marker", "4": "target_x", "5": "target_point", "6": "player_off_map", "7": "player_off_limits", "8": "mansion", "9": "monument", "10": "banner_white", "11": "banner_orange", "12": "banner_magenta", "13": "banner_light_blue", "14": "banner_yellow", "15": "banner_lime", "16": "banner_pink", "17": "banner_gray", "18": "banner_light_gray", "19": "banner_cyan", "20": "banner_purple", "21": "banner_blue", "22": "banner_brown", "23": "banner_green", "24": "banner_red", "25": "banner_black", "26": "red_x", "27": "village_desert", "28": "village_plains", "29": "village_savanna", "30": "village_snowy", "31": "village_taiga", "32": "jungle_temple", "33": "swamp_hut"
+    "0": "player", "1": "frame", "2": "red_marker", "3": "blue_marker", "4": "target_x", "5": "target_point", "6": "player_off_map", "7": "player_off_limits", "8": "mansion", "9": "monument", "10": "banner_white", "11": "banner_orange", "12": "banner_magenta", "13": "banner_light_blue", "14": "banner_yellow", "15": "banner_lime", "16": "banner_pink", "17": "banner_gray", "18": "banner_light_gray", "19": "banner_cyan", "20": "banner_purple", "21": "banner_blue", "22": "banner_brown", "23": "banner_green", "24": "banner_red", "25": "banner_black", "26": "red_x", "27": "village_desert", "28": "village_plains", "29": "village_savanna", "30": "village_snowy", "31": "village_taiga", "32": "jungle_temple", "33": "swamp_hut", "34": "trial_chambers"
 }
 const BANNERCOLLOR_TRANSFORMATION = {
     "0": "white", "1": "orange", "2": "magenta", "3": "light_blue", "4": "yellow", "5": "lime", "6": "pink", "7": "gray", "8": "light_gray", "9": "cyan", "10": "purple", "11": "blue", "12": "brown", "13": "green", "14": "red", "15": "black"
@@ -81,309 +83,21 @@ function transformJSON(data) {
 }
 
 
-function toNbtTextFromPathAndData(path, data = "") {
-    // console.log(path)
-    if (path == null) return data;
-    if (path == "") return data;
-    if (path == "{}") return data;
-    let text = path;
-    let pathStack = [];
-    var stack = [];
-    var tempStr = '';
-    var fanXieGang = 0;
-    for (var i = 0; i < text.length; i++) {
-        if (text[i] == "\"" && fanXieGang == 0) {
-            tempStr += text[i];
-            if (stack[stack.length - 1] == "\"") stack.pop()
-            else stack.push("\"");
-        } else if (stack[stack.length - 1] != '"' && stack[stack.length - 1] != "'") {
-            if (text[i] == '[') {
-                pathStack.push(tempStr)
-                tempStr = text[i];
-                // if (stack[stack.length-1] == '"') stack.pop()
-                stack.push('[');
-            } else if (text[i] == ']') {
-                if (stack[stack.length - 1] == '[') { tempStr += text[i]; pathStack.push(tempStr); tempStr = ""; stack.pop(); }
-                else {
-                    throw SyntaxError("Unexpected '" + text[i] + "' in " + (i));
-                }
-            } else if (text[i] == '{') {
-                pathStack.push(tempStr)
+const {
+    toNbtTextFromPathAndData,
+    getNbtPathAndContent,
+    transformDataPathWithArgs,
+    transformDataPath,
+    dealWithDataCommandArgWithArgs,
+    dealWithDataCommandArgWithoutArgs
+} = createDataPathHelpers({
+    transformBlockTags,
+    transformEntityTags,
+    transformEntityItemTag,
+    transformSelector,
+    sentinel: "FLAG"
+});
 
-                tempStr = text[i];
-                // if (stack[stack.length-1] == '"') stack.pop()
-                stack.push('{');
-                for (i = i + 1; i < text.length && stack[stack.length - 1] == '{'; i++) {
-                    // console.log(tempStr)
-                    if (text[i] == '}') {
-                        tempStr += text[i]; stack.pop();
-                    } else if (text[i] == '{') {
-                        tempStr += text[i]; stack.push('{');
-                    } else {
-                        tempStr += text[i];
-                    }
-                }
-                pathStack.push(tempStr);
-                continue;
-
-            } else if (text[i] == '.') {
-                if (tempStr != "") {
-                    pathStack.push(tempStr);
-                    tempStr = "";
-                    stack.pop();
-                }
-            } else {
-                tempStr += text[i];
-            }
-        } else {
-            tempStr += text[i];
-        }
-        if (fanXieGang) fanXieGang = 0;
-        else if (text[i] == '\\') {
-            fanXieGang = 1;
-        }
-    }
-    if (stack.length > 0) {
-        throw SyntaxError("Missing '" + stack[0] + "' in " + (text.length - 1));
-    }
-    if (fanXieGang > 0) {
-        throw SyntaxError("Escape error.");
-    }
-    if (tempStr != '') {
-        pathStack.push(tempStr);
-    }
-    // console.log(pathStack)
-    let resObj = {};
-    if (pathStack.length >= 1) {
-        resObj = data;
-        for (let i = pathStack.length - 1; i >= 0; i--) {
-            let kname = pathStack[i];
-            if (kname == '') continue;
-            // console.log(kname)
-            let newobj = JSON.parse(JSON.stringify(resObj));
-
-            if (kname.startsWith('[')) {
-                kname = JSON.parse(kname);
-                let arr = [];
-                arr[kname[0]] = newobj;
-                resObj = arr;
-            } else if (kname.startsWith('{')) {
-                kname = NBTools.ParseNBT(kname);
-                resObj = kname;
-            } else {
-                if (kname.startsWith('"')) {
-                    kname = JSON.parse(kname);
-                }
-                resObj = {};
-                resObj[kname] = newobj;
-            }
-
-        }
-        // console.log(resObj)
-        return resObj;
-    } else return data;
-
-}
-function getNbtPathAndContent(nbt) {
-    // console.log(nbt)
-    let path = "", data;
-    let nbtCache = nbt;
-    if (typeof nbt === 'object') {
-        let flag = true;
-        while (nbtCache != undefined && flag) {
-
-            flag = false;
-            let keyTmp = "";
-            if (typeof nbtCache !== 'object') break;
-            if (Array.isArray(nbtCache)) {
-                for (let i = 0; i < nbtCache.length; i++) {
-                    if (nbtCache[i] != undefined && flag) {
-                        flag = false;
-                        break;
-                    } else if (nbtCache[i] != undefined) {
-                        keyTmp = i;
-                        flag = true;
-                    }
-                }
-                if (flag) {
-                    path = path + "[" + keyTmp + "]";
-                    nbtCache = nbtCache[keyTmp];
-
-                } else {
-                    break;
-                }
-            } else {
-                for (let key in nbtCache) {
-                    if (nbtCache[key] != undefined && flag) {
-                        flag = false;
-                        break;
-                    } else if (nbtCache[key] != undefined) {
-                        keyTmp = (key);
-                        flag = true;
-                    }
-
-                }
-                if (flag) {
-                    path = path + "." + warpKey(keyTmp);
-                    nbtCache = nbtCache[keyTmp];
-                } else {
-                    break;
-                }
-            }
-        }
-        if (nbtCache != undefined) {
-            data = nbtCache;
-        }
-        try {
-            return { path: path, data: NBTools.ToString(data) };
-
-        } catch (e) {
-            writeDebugLine(e);
-            return { path: path, data: data };
-
-        }
-    } else {
-        return { path: "", data: nbt };
-    }
-}
-function transformDataPathWithArgs(path, type, data) {
-
-    try {
-        let nbt = toNbtTextFromPathAndData(path, NBTools.ParseNBT(data));
-        switch (type) {
-            case 'block':
-                nbt = transformBlockTags(nbt)
-                break;
-            case 'entity':
-                nbt = transformEntityTags(nbt)
-                break;
-            default:
-                writeLine("## WARNING: 'storage' will not be transformed because we don't know what to do with it.")
-                return { path: path, data: (data) };
-        }
-        let result = getNbtPathAndContent(nbt);
-        if (result.path.startsWith(".")) {
-            result.path = result.path.substring(1);
-        }
-        if (result.path == "") result.path = "{}";
-        if (getNbtType(result.data) === 'string') data = warpKey(result.data);
-        return result;
-    } catch (e) {
-        writeDebugLine(e);
-        writeLine(`## WARNING: ${e.message}`)
-        for (let i in DATAPATH_TRANSFORMATION) {
-            let regexp = DATAPATH_TRANSFORMATION[i].regexp;
-            let replacement = DATAPATH_TRANSFORMATION[i].replace;
-            path = path.replace(regexp, replacement);
-        }
-
-    }
-    if (getNbtType(data) === 'string') data = warpKey(data);
-    return { path: path, data: data };
-}
-function transformDataPath(path, type) {
-    let data = "FLAG";
-    if (path.startsWith("{")) {
-        switch (type) {
-            case 'block':
-                return NBTools.ToString(transformBlockTags(NBTools.ParseNBT(path)))
-            case 'entity':
-                return NBTools.ToString(transformEntityTags(NBTools.ParseNBT(path)))
-            default:
-                writeLine("## WARNING: 'storage' will not be transformed because we don't know what to do with it.")
-                return path;
-        }
-    } else {
-        let flag = false;
-        if (path.endsWith("}")) flag = true;
-        try {
-            let nbt = toNbtTextFromPathAndData(path, data);
-            switch (type) {
-                case 'block':
-                    nbt = transformBlockTags(nbt)
-                    break;
-                case 'entity':
-                    nbt = transformEntityTags(nbt)
-                    break;
-                default:
-                    writeLine("## WARNING: 'storage' will not be transformed because we don't know what to do with it.")
-            }
-            // console.log(nbt)
-            if (flag) return NBTools.ToString(nbt);
-            let result = getNbtPathAndContent(nbt);
-            if (result.path.startsWith(".")) {
-                result.path = result.path.substring(1);
-            }
-
-            return result.path;
-        } catch (e) {
-            writeDebugLine(e);
-            for (let i in DATAPATH_TRANSFORMATION) {
-                let regexp = DATAPATH_TRANSFORMATION[i].regexp;
-                let replacement = DATAPATH_TRANSFORMATION[i].replace;
-                path = path.replace(regexp, replacement);
-            }
-        }
-
-    }
-
-    return path;
-}
-function dealWithDataCommandArgWithArgs(comArgs, i) {
-    var content = null;
-    var result = null;
-    switch (comArgs[i]) {
-        case 'block':
-            let x = comArgs[++i];
-            let y = comArgs[++i];
-            let z = comArgs[++i];
-            var path = comArgs[++i];
-            result = { result: `block ${x} ${y} ${z}`, type: "block", offset: i, path: path };
-
-            return result;
-        case 'entity':
-            let target = comArgs[++i];
-            target = transformSelector(target);
-            var path = comArgs[++i];
-            result = { result: `entity ${target}`, type: "entity", offset: i, path: path };
-
-            return result;
-        case 'storage':
-            let source = comArgs[++i];
-            var path = comArgs[++i];
-            result = { result: `storage ${source}`, type: "storage", offset: i, path: path };
-            return result;
-        default:
-            return { result: "", offset: i, path: "" };
-    }
-}
-function dealWithDataCommandArgWithoutArgs(comArgs, i) {
-    switch (comArgs[i]) {
-        case 'block':
-            let x = comArgs[++i];
-            let y = comArgs[++i];
-            let z = comArgs[++i];
-            var path = comArgs[++i];
-            if (path == undefined) return { result: `block ${x} ${y} ${z}`, offset: i, path: "" };
-            path = transformDataPath(path, 'block');
-            return { result: `block ${x} ${y} ${z} ${path}`, offset: i, path: path };
-        case 'entity':
-            let target = comArgs[++i];
-            target = transformSelector(target);
-            var path = comArgs[++i];
-            if (path == undefined) return { result: `entity ${target}`, offset: i, path: "" };
-            path = transformDataPath(path, 'entity');
-            return { result: `entity ${target} ${path}`, offset: i, path: path };
-        case 'storage':
-            let source = comArgs[++i];
-            var path = comArgs[++i];
-            path = transformDataPath(path, 'storage');
-            if (path == undefined) return { result: `storage ${source}`, offset: i, path: "" };
-            return { result: `storage ${source} ${path}`, offset: i, path: path };
-        default:
-            return { result: comArgs[i], offset: i, path: "" };
-    }
-}
 function transformCommand(command) {
     if (command == "") return "";
     if (command.startsWith("#")) return command;
@@ -777,8 +491,8 @@ function transformEntityItemTag(itemTag) {
     if (itemTag == null) return {};
     let id = itemTag.id;
     let rawid = getNbtContent(id);
-    let count = getNbtContent(itemTag.count);
-    let tag = itemTag.components;
+    let count = getNbtContent(itemTag.count != undefined ? itemTag.count : itemTag.Count);
+    let tag = itemTag.components != undefined ? itemTag.components : itemTag.tag;
     let slot = itemTag.Slot;
     let components = null;
     let result = { id: id, count: count };
@@ -787,7 +501,7 @@ function transformEntityItemTag(itemTag) {
         components = transformItemTags(tag, rawid);
         result['components'] = {};
         for (var key in components) {
-            result['components'][key] = components[key];
+            result['components'][componentKeyWithNamespace(key)] = components[key];
         }
     }
     if (slot != undefined) {
@@ -810,7 +524,7 @@ function transformItemItemsTag(itemTag) {
         components = transformItemTags(tag, rawid);
         result1['components'] = {};
         for (var key in components) {
-            result1['components'][(`minecraft:${key}`)] = components[key];
+            result1['components'][componentKeyWithNamespace(key)] = components[key];
         }
     }
     if (slot != undefined) {
@@ -865,6 +579,30 @@ function transformItem(itemText, splitChar = '=') {
 function transFormOldPos(pos) {
     return [pos.X, pos.Y, pos.Z];
 }
+function toIntArrayText(values) {
+    if (!Array.isArray(values)) return values;
+    return ["I;" + values.map((value) => getNbtContent(value)).join(",")];
+}
+function transformBees(bees) {
+    if (!Array.isArray(bees)) return bees;
+    return bees.map((bee) => ({
+        entity_data: bee['EntityData'],
+        ticks_in_hive: bee['TicksInHive'],
+        min_ticks_in_hive: bee['MinOccupationTicks']
+    }));
+}
+function inferBlockEntityId(itemId) {
+    const id = deleteNameSpace(itemId || "");
+    if (!id) return undefined;
+    if (id.endsWith("_hanging_sign")) return "minecraft:hanging_sign";
+    if (id.endsWith("_sign")) return "minecraft:sign";
+    if (id.endsWith("_bed")) return "minecraft:bed";
+    if (id.endsWith("_head") || id.endsWith("_skull")) return "minecraft:skull";
+    if (id.endsWith("_shulker_box")) return "minecraft:shulker_box";
+    if (id.endsWith("_banner")) return "minecraft:banner";
+    if (id === "trapped_chest") return "minecraft:chest";
+    return "minecraft:" + id;
+}
 function transformProfileProperties(property) {
     let Signature = property['Signature'];
     let Value = property['Value'];
@@ -896,18 +634,22 @@ function transformBlockTags(tag) {
     if (tag['SkullOwner'] != undefined) {
         let t = tag['SkullOwner'];
         tag['profile'] = transformProfile(t);
-        delete SkullOwner;
+        delete tag['SkullOwner'];
     }
     if (tag['Items'] != undefined) {
         tag['Items'] = transformBlockItemTag(tag['Items']);
     }
     if (tag['FlowerPos'] != undefined) {
-        tag['flower_pos'] = transformBlockItemTag(tag['FlowerPos']);
+        tag['flower_pos'] = toIntArrayText(transFormOldPos(tag['FlowerPos']));
         delete tag['FlowerPos'];
     }
     if (tag['ExitPortal'] != undefined) {
-        tag['exit_portal'] = transformBlockItemTag(tag['ExitPortal']);
+        tag['exit_portal'] = toIntArrayText(transFormOldPos(tag['ExitPortal']));
         delete tag['ExitPortal'];
+    }
+    if (tag['Bees'] != undefined) {
+        tag['bees'] = transformBees(tag['Bees']);
+        delete tag['Bees'];
     }
     if (tag['Text1'] != undefined) {
         if (tag['front_text'] == null) {
@@ -937,7 +679,7 @@ function transformBlockTags(tag) {
             tag['front_text']['messages'] = ['', '', '', ''];
         }
         tag['front_text']['messages'][2] = tag['Text3'];
-        delete tag['Text13'];
+        delete tag['Text3'];
     }
     if (tag['Text4'] != undefined) {
         if (tag['front_text'] == null) {
@@ -948,6 +690,16 @@ function transformBlockTags(tag) {
         }
         tag['front_text']['messages'][3] = tag['Text4'];
         delete tag['Text4'];
+    }
+    if (tag['Color'] != undefined) {
+        if (tag['front_text'] == null) tag['front_text'] = { messages: ['', '', '', ''] };
+        tag['front_text']['color'] = tag['Color'];
+        delete tag['Color'];
+    }
+    if (tag['GlowingText'] != undefined) {
+        if (tag['front_text'] == null) tag['front_text'] = { messages: ['', '', '', ''] };
+        tag['front_text']['has_glowing_text'] = tag['GlowingText'];
+        delete tag['GlowingText'];
     }
     return tag;
 }
@@ -1039,11 +791,11 @@ function transformEntityTags(tag, entityId = undefined) {
         }
     }
     if (tag['FlowerPos'] != undefined) {
-        tag['hive_pos'] = tag['FlowerPos'];
+        tag['flower_pos'] = toIntArrayText(transFormOldPos(tag['FlowerPos']));
         delete tag['FlowerPos'];
     }
     if (tag['HivePos'] != undefined) {
-        tag['flower_pos'] = tag['HivePos'];
+        tag['hive_pos'] = toIntArrayText(transFormOldPos(tag['HivePos']));
         delete tag['HivePos'];
     }
 
@@ -1089,7 +841,7 @@ function transformAttribute(arrs) {
         let uuid = getNbtContent(arrs[i]['UUID']);
         let name = arrs[i]['Name'];
         let amount = arrs[i]['Amount'];
-        let operation = transformId(ARRTIBUTEOPERATION_TRANSFORMATION, arrs[i]['Operation']);
+        let operation = transformId(ARRTIBUTEOPERATION_TRANSFORMATION, getNbtContent(arrs[i]['Operation']));
         let modifier = {};
         if (type !== undefined) {
             modifier['type'] = type;
@@ -1139,12 +891,12 @@ function transformItemTags(tag, itemId = undefined) {
                 components['enchantments'] = { levels: {} };
                 for (let i = 0; i < tag[key].length; i++) {
                     let id = getNbtContent(tag[key][i]['id']);
-                    // console.log(id)
-                    id = "minecraft:" + deleteNameSpace(transformId(ENCHANTMENTS_TRANSFORMATION, id));
-                    if (id == "" || id == "none") {
+                    id = transformId(ENCHANTMENTS_TRANSFORMATION, id);
+                    if (id == "" || id == "none" || id == undefined) {
                         components['enchantment_glint_override'] = true;
                         continue;
                     }
+                    id = "minecraft:" + deleteNameSpace(id);
                     let level = tag[key][i]['lvl'];
                     components['enchantments']['levels'][id] = level;
                 }
@@ -1233,14 +985,12 @@ function transformItemTags(tag, itemId = undefined) {
             case 'Decorations':
                 components['map_decorations'] = {};
                 for (let i in tag[key]) {
-                    let id = (tag[key][i]['id']);
-                    let type = (tag[key][i]['type']);
-                    let x = (tag[key][i]['x']);
-                    let z = (tag[key][i]['z']);
+                    let id = getNbtContent(tag[key][i]['id']);
+                    let type = transformId(MAP_TRANSFORMATION, getNbtContent(tag[key][i]['type']));
+                    let x = getNbtContent(tag[key][i]['x']);
+                    let z = getNbtContent(tag[key][i]['z']);
                     let rotation = getNbtContent(tag[key][i]['rot']);
-                    type = transformId(MAP_TRANSFORMATION, type);
-
-                    components['map_decorations'][id] = { type: type, x: x, y: y, rotation: rotation + "f" };
+                    components['map_decorations'][id] = { type: type, x: x, z: z, rotation: rotation + "f" };
                 }
                 break;
             case 'map':
@@ -1261,61 +1011,76 @@ function transformItemTags(tag, itemId = undefined) {
                 break;
             case 'pages':
                 if (deleteNameSpace(itemId) == 'writable_book') {
-                    if (components['writable_book_content'] == undefined) components['writable_book_content'] = {}
-                    let pages = tag[key];
-                    components['writable_book_content']['pages'] = [];
-                    for (let i in pages) {
-                        components['writable_book_content']['pages'][i] = { raw: pages[i] };
+                    if (components['writable_book_content'] == undefined) components['writable_book_content'] = {};
+                    if (components['writable_book_content']['pages'] == undefined) components['writable_book_content']['pages'] = [];
+                    for (let i in tag[key]) {
+                        if (components['writable_book_content']['pages'][i] == undefined)
+                            components['writable_book_content']['pages'][i] = { raw: tag[key][i] };
+                        else components['writable_book_content']['pages'][i].raw = tag[key][i];
                     }
                 } else {
-                    if (components['written_book_content'] == undefined) components['written_book_content'] = {}
-                    components['written_book_content'] = {};
-                    let pages = tag[key];
-                    components['written_book_content']['pages'] = [];
-                    for (let i in pages) {
-                        components['written_book_content']['pages'][i] = { raw: pages[i] };
+                    if (components['written_book_content'] == undefined) components['written_book_content'] = {};
+                    if (components['written_book_content']['pages'] == undefined) components['written_book_content']['pages'] = [];
+                    for (let i in tag[key]) {
+                        if (components['written_book_content']['pages'][i] == undefined)
+                            components['written_book_content']['pages'][i] = { raw: tag[key][i] };
+                        else components['written_book_content']['pages'][i].raw = tag[key][i];
                     }
                 }
-
                 break;
             case 'filtered_pages':
                 if (deleteNameSpace(itemId) == 'writable_book') {
-                    if (components['writable_book_content'] == undefined) components['writable_book_content'] = {}
+                    if (components['writable_book_content'] == undefined) components['writable_book_content'] = {};
                     if (components['writable_book_content']['pages'] == undefined) components['writable_book_content']['pages'] = [];
-                    for (let i in pages) {
+                    for (let i in tag[key]) {
                         if (components['writable_book_content']['pages'][i] == undefined)
-                            components['writable_book_content']['pages'][i] = { filtered: pages[i] };
-                        else components['writable_book_content']['pages'][i].filtered = pages[i];
+                            components['writable_book_content']['pages'][i] = { filtered: tag[key][i] };
+                        else components['writable_book_content']['pages'][i].filtered = tag[key][i];
                     }
                 } else {
-                    if (components['written_book_content'] == undefined) components['written_book_content'] = {}
+                    if (components['written_book_content'] == undefined) components['written_book_content'] = {};
                     if (components['written_book_content']['pages'] == undefined) components['written_book_content']['pages'] = [];
-                    for (let i in pages) {
+                    for (let i in tag[key]) {
                         if (components['written_book_content']['pages'][i] == undefined)
-                            components['written_book_content']['pages'][i] = { filtered: pages[i] };
-                        else components['written_book_content']['pages'][i].filtered = pages[i];
+                            components['written_book_content']['pages'][i] = { filtered: tag[key][i] };
+                        else components['written_book_content']['pages'][i].filtered = tag[key][i];
                     }
                 }
                 break;
             case 'author':
-                if (components['written_book_content'] == undefined) components['written_book_content'] = {}
+                if (components['written_book_content'] == undefined) components['written_book_content'] = {};
                 components['written_book_content']['author'] = tag[key];
                 break;
             case 'generation':
-                if (components['written_book_content'] == undefined) components['written_book_content'] = {}
+                if (components['written_book_content'] == undefined) components['written_book_content'] = {};
                 components['written_book_content']['generation'] = tag[key];
                 break;
             case 'resolved':
-                if (components['written_book_content'] == undefined) components['written_book_content'] = {}
+                if (components['written_book_content'] == undefined) components['written_book_content'] = {};
                 components['written_book_content']['resolved'] = tag[key];
                 break;
             case 'title':
-                if (components['written_book_content'] == undefined) components['written_book_content'] = {}
-                components['written_book_content']['title'] = tag[key];
+                if (components['written_book_content'] == undefined) components['written_book_content'] = {};
+                if (components['written_book_content']['title'] == undefined) {
+                    components['written_book_content']['title'] = tag[key];
+                } else if (typeof components['written_book_content']['title'] === 'object') {
+                    components['written_book_content']['title']['raw'] = tag[key];
+                } else {
+                    components['written_book_content']['title'] = tag[key];
+                }
                 break;
             case 'filtered_title':
-                if (components['written_book_content'] == undefined) components['written_book_content'] = {}
-                components['written_book_content']['title'] = { raw: components['written_book_content']['title'], filtered: tag[key] };
+                if (components['written_book_content'] == undefined) components['written_book_content'] = {};
+                if (components['written_book_content']['title'] == undefined) {
+                    components['written_book_content']['title'] = { filtered: tag[key] };
+                } else if (typeof components['written_book_content']['title'] === 'object') {
+                    components['written_book_content']['title']['filtered'] = tag[key];
+                } else {
+                    components['written_book_content']['title'] = {
+                        raw: components['written_book_content']['title'],
+                        filtered: tag[key]
+                    };
+                }
                 break;
             case 'Trim':
                 components['trim'] = tag[key];
@@ -1338,7 +1103,8 @@ function transformItemTags(tag, itemId = undefined) {
             case 'Age':
             case 'Variant':
             case 'HuntingCooldown':
-            case 'BucketVariantTag ':
+            case 'BucketVariantTag':
+                if (components['bucket_entity_data'] == undefined) components['bucket_entity_data'] = {};
                 components['bucket_entity_data'][key] = tag[key];
                 break;
             case 'instrument':
@@ -1360,19 +1126,28 @@ function transformItemTags(tag, itemId = undefined) {
                 components['lodestone_tracker']['tracked'] = tag[key];
                 break;
             case 'Explosion':
-                components['firework_explosion'] = { shape: transformId(FIREWORK_TRANSFORMATION, defaultOrValue(tag[key].Type, 0)), color: defaultOrValue(tag[key].Colors, []), fade_colors: defaultOrValue(tag[key].FadeColors, []), has_trail: defaultOrValue(tag[key].Trail, false), has_twinkle: defaultOrValue(tag[key].Flicker, false) };
+                components['firework_explosion'] = {
+                    shape: transformId(FIREWORK_TRANSFORMATION, getNbtContent(defaultOrValue(tag[key].Type, 0))),
+                    colors: toIntArrayText(getNbtContent(defaultOrValue(tag[key].Colors, []))),
+                    fade_colors: toIntArrayText(getNbtContent(defaultOrValue(tag[key].FadeColors, []))),
+                    has_trail: getNbtContent(defaultOrValue(tag[key].Trail, false)),
+                    has_twinkle: getNbtContent(defaultOrValue(tag[key].Flicker, false))
+                };
                 break;
             case 'Fireworks':
-                components['fireworks'] = { explosions: [], flight_duration: defaultOrValue(tag[key].Flight, 0) };
+                components['fireworks'] = {
+                    explosions: [],
+                    flight_duration: getNbtContent(defaultOrValue(tag[key].Flight, 0))
+                };
                 for (let i in tag[key].Explosions) {
                     let fireworkEffect = tag[key].Explosions[i];
-                    let color = defaultOrValue(fireworkEffect['Colors'], []);
-                    let fade_color = defaultOrValue(fireworkEffect['FadeColors'], []);
-                    let flicker = defaultOrValue(fireworkEffect['Flicker'], false);
-                    let trail = defaultOrValue(fireworkEffect['Trail'], false);
-                    let type = transformId(FIREWORK_TRANSFORMATION, defaultOrValue(fireworkEffect['Type'], 0));
-                    let fireworkEffectNew = { shape: type, color: color, fade_colors: fade_color, has_trail: trail, has_twinkle: flicker }
-                    components['fireworks']['explosions'].push(fireworkEffectNew);
+                    components['fireworks']['explosions'].push({
+                        shape: transformId(FIREWORK_TRANSFORMATION, getNbtContent(defaultOrValue(fireworkEffect['Type'], 0))),
+                        colors: toIntArrayText(getNbtContent(defaultOrValue(fireworkEffect['Colors'], []))),
+                        fade_colors: toIntArrayText(getNbtContent(defaultOrValue(fireworkEffect['FadeColors'], []))),
+                        has_trail: getNbtContent(defaultOrValue(fireworkEffect['Trail'], false)),
+                        has_twinkle: getNbtContent(defaultOrValue(fireworkEffect['Flicker'], false))
+                    });
                 }
                 break;
             case 'SkullOwner':
@@ -1384,7 +1159,7 @@ function transformItemTags(tag, itemId = undefined) {
                 let base_color = transformId(FLAGSCOLOR_TRANSFORMATION, tag[key]['Base']);
                 let banner_patterns = tag[key]['Patterns'];
                 let pot_decorations = tag[key]['sherds'];
-                let container = transformItemBlockEntityItemTag(tag[key]['Items']);
+                let container = tag[key]['Items'] != undefined ? transformItemBlockEntityItemTag(tag[key]['Items']) : undefined;
                 let bees = tag[key]['Bees'];
                 let lock = tag[key]['Lock'];
                 let LootTable = tag[key]['LootTable']; //container_loot = {loot_table:,seed:}
@@ -1410,7 +1185,7 @@ function transformItemTags(tag, itemId = undefined) {
                     delete tag[key]['Items'];
                 }
                 if (bees != undefined) {
-                    components['bees'] = bees;
+                    components['bees'] = transformBees(bees);
                     delete tag[key]['Bees'];
                 }
                 if (lock != undefined) {
@@ -1426,10 +1201,24 @@ function transformItemTags(tag, itemId = undefined) {
                         delete tag[key]['LootTableSeed'];
                     }
                 }
+                if (tag[key]['FlowerPos'] != undefined) {
+                    tag[key]['flower_pos'] = toIntArrayText(transFormOldPos(tag[key]['FlowerPos']));
+                    delete tag[key]['FlowerPos'];
+                }
+                if (tag[key]['ExitPortal'] != undefined) {
+                    tag[key]['exit_portal'] = toIntArrayText(transFormOldPos(tag[key]['ExitPortal']));
+                    delete tag[key]['ExitPortal'];
+                }
+                if (tag[key]['id'] == undefined && itemId != undefined) {
+                    const inferred = inferBlockEntityId(itemId);
+                    if (inferred != undefined) tag[key]['id'] = inferred;
+                }
                 let sum = 0;
                 for (let i in tag[key]) sum++;
                 if (sum != 0) {
-                    writeLine("## WARNING: We found that you used 'BlockEntityTag' tag for your item. You may need to add a 'id' tag (for example: 'id: \"minecraft:oak\"') due to new changes.")
+                    if (tag[key]['id'] == undefined) {
+                        writeLine("## WARNING: We found that you used 'BlockEntityTag' tag for your item. You may need to add a 'id' tag (for example: 'id: \"minecraft:oak\"') due to new changes.")
+                    }
                     components['block_entity_data'] = tag[key];
                 }
 

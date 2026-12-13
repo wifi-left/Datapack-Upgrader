@@ -15,7 +15,7 @@ class NBTStream extends EventEmitter {
         super();
         
         this.chunkSize = options.chunkSize || 64 * 1024; // 64KB 每块
-        this.maxChunks = options.maxChunks || 256; // 最多256块，约16MB内存
+        this.maxChunks = options.maxChunks || Infinity;
         
         this.chunks = []; // 缓冲块数组
         this.currentChunk = null; // 当前活跃缓冲块
@@ -196,7 +196,7 @@ class NBTStream extends EventEmitter {
         
         // 如果只有一个块，直接返回该块（避免复制）
         if (this.chunks.length === 1) {
-            return this.chunks[0];
+            return this.chunks[0].subarray(0, this.totalBytes);
         }
         
         // 多个块时使用Buffer.concat合并
@@ -264,48 +264,6 @@ class NBTStream extends EventEmitter {
                 yield chunk;
             }
         }
-    }
-    
-    /**
-     * 将流数据写入文件（流式写入，适合大文件）
-     * @param {string} filePath - 文件路径
-     * @param {Object} options - 写入选项
-     * @returns {Promise<void>}
-     */
-    async writeToFile(filePath, options = {}) {
-        const fs = require('fs').promises;
-        
-        if (!this.isEnded) {
-            throw new Error('请先调用end()方法结束流');
-        }
-        
-        // 如果数据量不大，直接写入
-        if (this.chunks.length === 1) {
-            await fs.writeFile(filePath, this.chunks[0]);
-            return;
-        }
-        
-        // 使用流式写入处理大数据
-        const writeStream = require('fs').createWriteStream(filePath);
-        
-        return new Promise((resolve, reject) => {
-            writeStream.on('error', reject);
-            writeStream.on('finish', resolve);
-            
-            for (const chunk of this.stream()) {
-                if (!writeStream.write(chunk)) {
-                    // 如果内部缓冲区已满，暂停并等待 drain 事件
-                    writeStream.once('drain', () => {
-                        const nextChunk = this.stream().next();
-                        if (!nextChunk.done) {
-                            writeStream.write(nextChunk.value);
-                        }
-                    });
-                }
-            }
-            
-            writeStream.end();
-        });
     }
     
     /**

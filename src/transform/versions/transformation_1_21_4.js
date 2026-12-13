@@ -1,7 +1,9 @@
-const { writeLine, writeDebugLine } = require("../inputSystem.js");
-const { ERROR_MESSAGES } = require("../ErrorMessages.js");
-const { defaultOrValue, parseCommand, parseSelectorArg, parseItemArg, parseBlockArg, toItemText, deleteNameSpace, toSelectorText } = require("../mccommand.js");
-const { NBTools, getNbtContent, warpKey, getNbtType } = require("../NBTool.js");
+const { writeLine, writeDebugLine } = require("../../io/settings.js");
+const { ERROR_MESSAGES } = require("../../io/messages.js");
+const { defaultOrValue, parseCommand, parseSelectorArg, parseItemArg, parseBlockArg, toItemText, deleteNameSpace, toSelectorText } = require("../../command/mccommand.js");
+const { NBTools, getNbtContent, warpKey, getNbtType } = require("../../nbt/NBTool.js");
+const { componentKeyWithNamespace } = require("../shared/componentKey.js");
+const { createDataPathHelpers } = require("../shared/dataPath.js");
 
 const DATAPATH_TRANSFORMATION = [];
 function transformId(array, id) {
@@ -10,15 +12,37 @@ function transformId(array, id) {
     return res;
 }
 
-function transformTellraw(text, fallback = "") {
-    let d = text;
-
-    try {
-        d = JSON.parse(d);
-    } catch (e) {
-        d = JSON.parse(fallback);
+function parseTellrawArgument(text, fallback) {
+    let value = typeof text === "string" ? text.trim() : text;
+    if (typeof value !== "string") return value;
+    if (value.startsWith("'") && value.endsWith("'")) {
+        value = value.slice(1, -1);
+    } else if (value.startsWith("\"") && value.endsWith("\"")) {
+        try {
+            value = JSON.parse(value);
+        } catch (e) {
+            // keep the original text; it may already be a bare component
+        }
     }
-    return JSON.stringify(transformRawMsg(d));
+    try {
+        let parsed = JSON.parse(value);
+        return parsed;
+    } catch (e) {
+        const trimmed = value.trim();
+        if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+            try {
+                return NBTools.ParseNBT(trimmed);
+            } catch (e2) {
+                // fall through to a plain text component
+            }
+        }
+        return { text: value === "" ? fallback : value };
+    }
+}
+
+function transformTellraw(text, fallback = "") {
+    const data = parseTellrawArgument(text, fallback);
+    return JSON.stringify(transformRawMsg(data));
 }
 function transformClickEvent(data) {
     if (data['action'] == 'run_command' || data['action'] == 'suggest_command') {
@@ -40,6 +64,22 @@ function transformHoverEvent(data) {
                 data['value'] = data['contents'];
                 delete data['contents'];
             }
+        }
+    } else if (data['action'] == 'show_item') {
+        const contents = data['contents'];
+        if (contents != null) {
+            if (contents['id'] != null) data['id'] = contents['id'];
+            if (contents['count'] != null) data['count'] = contents['count'];
+            if (contents['components'] != null) data['components'] = contents['components'];
+            delete data['contents'];
+        }
+    } else if (data['action'] == 'show_entity') {
+        const contents = data['contents'];
+        if (contents != null) {
+            for (const field of ['name', 'id', 'uuid', 'type']) {
+                if (contents[field] != null) data[field] = contents[field];
+            }
+            delete data['contents'];
         }
     }
     return data;
@@ -68,309 +108,204 @@ function transformRawMsg(data) {
         return (data);
     }
 }
-function toNbtTextFromPathAndData(path, data = "") {
-    // console.log(path)
-    if (path == null) return data;
-    if (path == "") return data;
-    if (path == "{}") return data;
-    let text = path;
-    let pathStack = [];
-    var stack = [];
-    var tempStr = '';
-    var fanXieGang = 0;
-    for (var i = 0; i < text.length; i++) {
-        if (text[i] == "\"" && fanXieGang == 0) {
-            tempStr += text[i];
-            if (stack[stack.length - 1] == "\"") stack.pop()
-            else stack.push("\"");
-        } else if (stack[stack.length - 1] != '"' && stack[stack.length - 1] != "'") {
-            if (text[i] == '[') {
-                pathStack.push(tempStr)
-                tempStr = text[i];
-                // if (stack[stack.length-1] == '"') stack.pop()
-                stack.push('[');
-            } else if (text[i] == ']') {
-                if (stack[stack.length - 1] == '[') { tempStr += text[i]; pathStack.push(tempStr); tempStr = ""; stack.pop(); }
-                else {
-                    throw SyntaxError("Unexpected '" + text[i] + "' in " + (i));
-                }
-            } else if (text[i] == '{') {
-                pathStack.push(tempStr)
-
-                tempStr = text[i];
-                // if (stack[stack.length-1] == '"') stack.pop()
-                stack.push('{');
-                for (i = i + 1; i < text.length && stack[stack.length - 1] == '{'; i++) {
-                    // console.log(tempStr)
-                    if (text[i] == '}') {
-                        tempStr += text[i]; stack.pop();
-                    } else if (text[i] == '{') {
-                        tempStr += text[i]; stack.push('{');
-                    } else {
-                        tempStr += text[i];
-                    }
-                }
-                pathStack.push(tempStr);
-                continue;
-
-            } else if (text[i] == '.') {
-                if (tempStr != "") {
-                    pathStack.push(tempStr);
-                    tempStr = "";
-                    stack.pop();
-                }
-            } else {
-                tempStr += text[i];
-            }
-        } else {
-            tempStr += text[i];
-        }
-        if (fanXieGang) fanXieGang = 0;
-        else if (text[i] == '\\') {
-            fanXieGang = 1;
-        }
-    }
-    if (stack.length > 0) {
-        throw SyntaxError("Missing '" + stack[0] + "' in " + (text.length - 1));
-    }
-    if (fanXieGang > 0) {
-        throw SyntaxError("Escape error.");
-    }
-    if (tempStr != '') {
-        pathStack.push(tempStr);
-    }
-    // console.log(pathStack)
-    let resObj = {};
-    if (pathStack.length >= 1) {
-        resObj = data;
-        for (let i = pathStack.length - 1; i >= 0; i--) {
-            let kname = pathStack[i];
-            if (kname == '') continue;
-            // console.log(kname)
-            let newobj = JSON.parse(JSON.stringify(resObj));
-
-            if (kname.startsWith('[')) {
-                kname = JSON.parse(kname);
-                let arr = [];
-                arr[kname[0]] = newobj;
-                resObj = arr;
-            } else if (kname.startsWith('{')) {
-                kname = NBTools.ParseNBT(kname);
-                resObj = kname;
-            } else {
-                if (kname.startsWith('"')) {
-                    kname = JSON.parse(kname);
-                }
-                resObj = {};
-                resObj[kname] = newobj;
-            }
-
-        }
-        // console.log(resObj)
-        return resObj;
-    } else return data;
-
-}
-function getNbtPathAndContent(nbt) {
-    // console.log(nbt)
-    let path = "", data;
-    let nbtCache = nbt;
-    if (typeof nbt === 'object') {
-        let flag = true;
-        while (nbtCache != undefined && flag) {
-
-            flag = false;
-            let keyTmp = "";
-            if (typeof nbtCache !== 'object') break;
-            if (Array.isArray(nbtCache)) {
-                for (let i = 0; i < nbtCache.length; i++) {
-                    if (nbtCache[i] != undefined && flag) {
-                        flag = false;
-                        break;
-                    } else if (nbtCache[i] != undefined) {
-                        keyTmp = i;
-                        flag = true;
-                    }
-                }
-                if (flag) {
-                    path = path + "[" + keyTmp + "]";
-                    nbtCache = nbtCache[keyTmp];
-
-                } else {
-                    break;
-                }
-            } else {
-                for (let key in nbtCache) {
-                    if (nbtCache[key] != undefined && flag) {
-                        flag = false;
-                        break;
-                    } else if (nbtCache[key] != undefined) {
-                        keyTmp = (key);
-                        flag = true;
-                    }
-
-                }
-                if (flag) {
-                    path = path + "." + warpKey(keyTmp);
-                    nbtCache = nbtCache[keyTmp];
-                } else {
-                    break;
-                }
-            }
-        }
-        if (nbtCache != undefined) {
-            data = nbtCache;
-        }
-        try {
-            return { path: path, data: NBTools.ToString(data) };
-
-        } catch (e) {
-            writeDebugLine(e);
-            return { path: path, data: data };
-
-        }
-    } else {
-        return { path: "", data: nbt };
-    }
-}
-function transformDataPathWithArgs(path, type, data) {
-
+function componentNodeFromText(text) {
+    if (text == null) return text;
     try {
-        let nbt = toNbtTextFromPathAndData(path, NBTools.ParseNBT(data));
-        switch (type) {
-            case 'block':
-                nbt = transformBlockTags(nbt)
-                break;
-            case 'entity':
-                nbt = transformEntityTags(nbt)
-                break;
-            default:
-                writeLine("## WARNING: 'storage' will not be transformed because we don't know what to do with it.")
-                return { path: path, data: (data) };
-        }
-        let result = getNbtPathAndContent(nbt);
-        if (result.path.startsWith(".")) {
-            result.path = result.path.substring(1);
-        }
-        if (result.path == "") result.path = "{}";
-        if (getNbtType(result.data) === 'string') data = warpKey(result.data);
-        return result;
+        return NBTools.ParseNBT(text);
     } catch (e) {
-        writeDebugLine(e);
-        writeLine(`## WARNING: ${e.message}`)
-        for (let i in DATAPATH_TRANSFORMATION) {
-            let regexp = DATAPATH_TRANSFORMATION[i].regexp;
-            let replacement = DATAPATH_TRANSFORMATION[i].replace;
-            path = path.replace(regexp, replacement);
-        }
-
+        return text;
     }
-    if (getNbtType(data) === 'string') data = warpKey(data);
-    return { path: path, data: data };
 }
-function transformDataPath(path, type) {
-    let data = "FLAG";
-    if (path.startsWith("{")) {
-        switch (type) {
-            case 'block':
-                return NBTools.ToString(transformBlockTags(NBTools.ParseNBT(path)))
-            case 'entity':
-                return NBTools.ToString(transformEntityTags(NBTools.ParseNBT(path)))
-            default:
-                writeLine("## WARNING: 'storage' will not be transformed because we don't know what to do with it.")
-                return path;
+
+// `data modify ... set value` receives a raw SNBT argument. Legacy JSON-string
+// components inside filter paths must be converted just like item-stack NBT.
+function findBalancedComponentEnd(text) {
+    const stack = [];
+    let quote = null;
+    let escape = false;
+    const pairs = { "}": "{", "]": "[" };
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (quote != null) {
+            if (escape) escape = false;
+            else if (ch === "\\") escape = true;
+            else if (ch === quote) quote = null;
+        } else if (ch === "\"" || ch === "'") {
+            quote = ch;
+        } else if (ch === "{" || ch === "[") {
+            stack.push(ch);
+        } else if (ch === "}" || ch === "]") {
+            if (stack.pop() !== pairs[ch]) return -1;
+            if (stack.length === 0) return i;
         }
-    } else {
-        let flag = false;
-        if (path.endsWith("}")) flag = true;
+    }
+    return -1;
+}
+
+function parseQuotedComponentText(value) {
+    const text = String(value == null ? "" : value).trim();
+    if (text.length < 2) return null;
+    const quote = text[0];
+    if (quote !== "'" && quote !== "\"") return null;
+    let escaped = false;
+    let close = -1;
+    for (let i = 1; i < text.length; i++) {
+        const ch = text[i];
+        if (escaped) {
+            escaped = false;
+            continue;
+        }
+        if (ch === "\\") {
+            escaped = true;
+            continue;
+        }
+        if (ch === quote) {
+            close = i;
+            break;
+        }
+    }
+    if (close < 0) return { error: "Unterminated text component value" };
+    const trailing = text.slice(close + 1).trim();
+    if (trailing !== "") {
+        return { error: "Unexpected data after text component value: " + trailing };
+    }
+    if (quote === "\"") {
         try {
-            let nbt = toNbtTextFromPathAndData(path, data);
-            switch (type) {
-                case 'block':
-                    nbt = transformBlockTags(nbt)
-                    break;
-                case 'entity':
-                    nbt = transformEntityTags(nbt)
-                    break;
-                default:
-                    writeLine("## WARNING: 'storage' will not be transformed because we don't know what to do with it.")
-            }
-            // console.log(nbt)
-            if (flag) return NBTools.ToString(nbt);
-            let result = getNbtPathAndContent(nbt);
-            if (result.path.startsWith(".")) {
-                result.path = result.path.substring(1);
-            }
-
-            return result.path;
+            return { content: JSON.parse(text) };
         } catch (e) {
-            writeDebugLine(e);
-            for (let i in DATAPATH_TRANSFORMATION) {
-                let regexp = DATAPATH_TRANSFORMATION[i].regexp;
-                let replacement = DATAPATH_TRANSFORMATION[i].replace;
-                path = path.replace(regexp, replacement);
-            }
+            return { error: "Failed to parse text component value: " + e.message };
         }
-
     }
-
-    return path;
+    const inner = text.slice(1, close);
+    return {
+        content: inner
+            .replace(/\\'/g, "'")
+            .replace(/\\\\/g, "\\")
+    };
 }
-function dealWithDataCommandArgWithArgs(comArgs, i) {
-    var content = null;
-    var result = null;
-    switch (comArgs[i]) {
-        case 'block':
-            let x = comArgs[++i];
-            let y = comArgs[++i];
-            let z = comArgs[++i];
-            var path = comArgs[++i];
-            result = { result: `block ${x} ${y} ${z}`, type: "block", offset: i, path: path };
 
-            return result;
-        case 'entity':
-            let target = comArgs[++i];
-            target = transformSelector(target);
-            var path = comArgs[++i];
-            result = { result: `entity ${target}`, type: "entity", offset: i, path: path };
-
-            return result;
-        case 'storage':
-            let source = comArgs[++i];
-            var path = comArgs[++i];
-            result = { result: `storage ${source}`, type: "storage", offset: i, path: path };
-            return result;
-        default:
-            return { result: "", offset: i, path: "" };
+function transformLegacyComponentArgument(value) {
+    if (value == null) return value;
+    const text = String(value).trim();
+    if (text === "") return value;
+    if (text.startsWith("{") || text.startsWith("[")) {
+        const end = findBalancedComponentEnd(text);
+        if (end < 0) {
+            writeLine("## WARNING: Unterminated text component value");
+        } else if (text.slice(end + 1).trim() !== "") {
+            writeLine("## WARNING: Unexpected data after text component value: " +
+                text.slice(end + 1).trim());
+        }
+        return value;
     }
-}
-function dealWithDataCommandArgWithoutArgs(comArgs, i) {
-    switch (comArgs[i]) {
-        case 'block':
-            let x = comArgs[++i];
-            let y = comArgs[++i];
-            let z = comArgs[++i];
-            var path = comArgs[++i];
-            if (path == undefined) return { result: `block ${x} ${y} ${z}`, offset: i, path: "" };
-            path = transformDataPath(path, 'block');
-            return { result: `block ${x} ${y} ${z} ${path}`, offset: i, path: path };
-        case 'entity':
-            let target = comArgs[++i];
-            target = transformSelector(target);
-            var path = comArgs[++i];
-            if (path == undefined) return { result: `entity ${target}`, offset: i, path: "" };
-            path = transformDataPath(path, 'entity');
-            return { result: `entity ${target} ${path}`, offset: i, path: path };
-        case 'storage':
-            let source = comArgs[++i];
-            var path = comArgs[++i];
-            path = transformDataPath(path, 'storage');
-            if (path == undefined) return { result: `storage ${source}`, offset: i, path: "" };
-            return { result: `storage ${source} ${path}`, offset: i, path: path };
-        default:
-            return { result: comArgs[i], offset: i, path: "" };
+    const quoted = parseQuotedComponentText(value);
+    if (quoted == null) return value;
+    if (quoted.error != null) {
+        writeLine("## WARNING: " + quoted.error);
+        return value;
+    }
+    const content = quoted.content;
+    let decoded;
+    try {
+        decoded = JSON.parse(content);
+    } catch (e) {
+        const trimmed = content.trim();
+        if (trimmed.startsWith("{") || trimmed.startsWith("[") || trimmed.startsWith("\"")) {
+            writeLine("## WARNING: Failed to parse text component value: " + e.message);
+        }
+        return value;
+    }
+    if (typeof decoded === "string") {
+        // A JSON string component is already a valid modern string component;
+        // keep `"x"` instead of expanding it to {text:"x"}.
+        return JSON.stringify(decoded);
+    }
+    if (decoded == null || typeof decoded !== "object") return value;
+    try {
+        // Object/array components must also get clickEvent -> click_event and
+        // command value -> command rewritten, exactly like tellraw arguments.
+        const transformed = transformTellraw(JSON.stringify(decoded));
+        return NBTools.ToString(NBTools.ParseNBT(transformed));
+    } catch (e) {
+        writeLine("## WARNING: Failed to transform text component value: " + e.message);
+        return value;
     }
 }
+
+function transformComponentListArgument(value) {
+    const text = String(value == null ? "" : value).trim();
+    if (!text.startsWith("[")) return transformLegacyComponentArgument(value);
+    let list;
+    try {
+        list = NBTools.ParseNBT(value);
+    } catch (e) {
+        writeLine("## WARNING: Failed to parse text component list: " + e.message);
+        return value;
+    }
+    if (!Array.isArray(list)) return transformLegacyComponentArgument(value);
+    let changed = false;
+    const output = list.map((item) => {
+        const serialized = NBTools.ToString(item);
+        const transformed = transformLegacyComponentArgument(serialized);
+        if (transformed !== serialized) changed = true;
+        return componentNodeFromText(transformed);
+    });
+    return changed ? NBTools.ToString(output) : value;
+}
+
+function transformComponentsArgument(value) {
+    let parsed;
+    try {
+        parsed = NBTools.ParseNBT(value);
+    } catch (e) {
+        writeLine("## WARNING: Failed to parse components value: " + e.message);
+        return value;
+    }
+    if (parsed == null || typeof parsed !== "object" || Array.isArray(parsed)) return value;
+    const result = {};
+    for (const key in parsed) {
+        const simplest = deleteNameSpace(key).replace(/^!/, "");
+        if (simplest === "custom_name" || simplest === "item_name") {
+            result[key] = componentNodeFromText(
+                transformLegacyComponentArgument(NBTools.ToString(parsed[key]))
+            );
+        } else if (simplest === "lore") {
+            result[key] = componentNodeFromText(
+                transformComponentListArgument(NBTools.ToString(parsed[key]))
+            );
+        } else {
+            result[key] = parsed[key];
+        }
+    }
+    return NBTools.ToString(result);
+}
+
+function transformComponentValue(value, field) {
+    if (field === "components") return transformComponentsArgument(value);
+    const simplest = deleteNameSpace(String(field).replace(/^!/, ""));
+    if (simplest === "lore") return transformComponentListArgument(value);
+    if (simplest === "custom_name" || simplest === "item_name") {
+        return transformLegacyComponentArgument(value);
+    }
+    return value;
+}
+
+const {
+    toNbtTextFromPathAndData,
+    getNbtPathAndContent,
+    transformDataPathWithArgs,
+    transformDataPath,
+    dealWithDataCommandArgWithArgs,
+    dealWithDataCommandArgWithoutArgs
+} = createDataPathHelpers({
+    transformBlockTags,
+    transformEntityTags,
+    transformEntityItemTag,
+    transformSelector,
+    transformComponentValue,
+    sentinel: "FLAG"
+});
+
 function transformCommand(command) {
     if (command == "") return "";
     if (command.startsWith("#")) return command;
@@ -735,7 +670,7 @@ function transformEntityItemTag(itemTag) {
         components = transformItemTags(tag, rawid);
         result['components'] = {};
         for (var key in components) {
-            result['components'][key] = components[key];
+            result['components'][componentKeyWithNamespace(key)] = components[key];
         }
     }
     if (slot != undefined) {
@@ -783,7 +718,7 @@ function transformBlockTags(tag) {
         tag['Items'] = transformBlockItemTag(tag['Items']);
     }
     if (tag['CustomName'] != undefined) {
-        tag['CustomName'] = transformRawMsg(NBTools.ParseNBT(NBTStringParse(tag['CustomName'])));
+        tag['CustomName'] = parseJsonComponent(tag['CustomName']);
     }
     if (tag['front_text'] != undefined) {
         if (tag['front_text']['messages'] != undefined) {
@@ -862,12 +797,10 @@ function transformEntityTags(tag, entityId = undefined) {
     }
 
     if (tag['CustomName'] != undefined) {
-        tag['CustomName'] = JSON.parse(NBTStringParse(tag['CustomName']));
-
-
+        tag['CustomName'] = parseJsonComponent(tag['CustomName']);
     }
     if (tag['text'] != undefined) {
-        tag['text'] = JSON.parse(NBTStringParse(tag['text']));
+        tag['text'] = parseJsonComponent(tag['text']);
     }
 
     if (tag['Passengers'] != undefined) {
@@ -946,6 +879,67 @@ function NBTStringParse(text) {
     if (res == null) return "";
     return res;
 }
+// Convert a plain JSON component into the legacy NBTools shape. ToString's
+// getNbtType now reports plain text as "string", so decoded JSON strings must
+// be stored as quoted legacy strings to keep their text type.
+function toLegacyShape(value) {
+    if (value == null) return "";
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'bigint') return `${value}L`;
+    if (typeof value === 'number') return String(value);
+    if (typeof value === 'string') return JSON.stringify(value);
+    if (Array.isArray(value)) return value.map((item) => toLegacyShape(item));
+    if (typeof value === 'object') {
+        const map = {};
+        for (const key of Object.keys(value)) map[key] = toLegacyShape(value[key]);
+        return map;
+    }
+    return value;
+}
+
+function parseJsonComponent(value) {
+    const parsed = NBTStringParse(value);
+    if (typeof parsed === 'object') return parsed;
+    if (typeof parsed === 'string') {
+        const trimmed = parsed.trim();
+        if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+            try {
+                return toLegacyShape(JSON.parse(trimmed));
+            } catch (e) {
+                return JSON.stringify(parsed);
+            }
+        }
+        if (parsed.startsWith('"') && parsed.endsWith('"')) {
+            return parsed;
+        }
+        return JSON.stringify(parsed);
+    }
+    return parsed;
+}
+function toNbtComponent(value) {
+    if (typeof value !== 'string') return value;
+    let text = value.trim();
+    if (text.startsWith("'") && text.endsWith("'")) {
+        text = text.slice(1, -1);
+    } else if (text.startsWith('"') && text.endsWith('"')) {
+        try {
+            text = JSON.parse(text);
+        } catch (e) {
+            return value;
+        }
+        if (typeof text !== 'string') return toLegacyShape(text);
+    }
+    text = text.trim();
+    if ((text.startsWith('{') && text.endsWith('}')) ||
+        (text.startsWith('[') && text.endsWith(']'))) {
+        try {
+            return toLegacyShape(JSON.parse(text));
+        } catch (e) {
+            return value;
+        }
+    }
+    return JSON.stringify(text);
+}
 function transformItemTags(tag, itemId = undefined) {
     let components = {};
     // console.log(1)
@@ -973,10 +967,10 @@ function transformItemTags(tag, itemId = undefined) {
                 components[key] = tag[key];
                 let p = components[key]['pages'];
                 for (let i = 0; i < p.length; i++) {
-                    if (p[i].raw != undefined) {
-                        continue;
+                    if (p[i] != null && typeof p[i] === 'object' && p[i].raw != undefined) {
+                        p[i].raw = transformRawMsg(toNbtComponent(p[i].raw));
                     } else {
-                        p[i] = transformRawMsg(p[i]);
+                        p[i] = transformRawMsg(toNbtComponent(p[i]));
                     }
                 }
                 components[key]['pages'] = p;
@@ -1020,9 +1014,11 @@ function transformItemTags(tag, itemId = undefined) {
                 components[key] = tag[key];
                 break;
             case 'weapon':
+                if (tag[key]['damage_per_attack'] != undefined) {
+                    tag[key]['item_damage_per_attack'] = tag[key]['damage_per_attack'];
+                    delete tag[key]['damage_per_attack'];
+                }
                 components['weapon'] = tag[key];
-                components["item_damage_per_attack"] = components["damage_per_attack"];
-                delete components["damage_per_attack"];
                 break;
             case 'can_break':
             case 'can_place_on':
