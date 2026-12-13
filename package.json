@@ -1,6 +1,6 @@
 {
   "name": "datapackupdater",
-  "version": "1.0.4",
+  "version": "1.0.9",
   "description": "Upgrade your datapack from older version to newwer version",
   "main": "index.js",
   "scripts": {
