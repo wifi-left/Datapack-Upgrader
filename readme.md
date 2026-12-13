@@ -47,9 +47,14 @@ node index.js upgrade --interactive
 ```bash
 node index.js translate get -i <input> -o text-template.txt [--format modern|legacy]
 node index.js translate reskey -i <input> -o <output folder> -l lang.json [--binary] [--no-repeat] [--format modern|legacy]
+node index.js translate apply -i <keyed input> -o <output folder> -l lang.json|template.txt [--binary] [--format modern|legacy]
 ```
 
 `--format modern` is the default and handles 1.21.5+/26.x inline SNBT components plus dialog JSON. `--format legacy` handles the 1.21–1.21.4 JSON-string components (`clickEvent`/`hoverEvent`, old `value`/`contents`) and keeps that JSON-string representation on output. `get` extracts item-component text in both formats. `apply` accepts either a language JSON produced by `reskey` (replacing `{translate:"key"}` components) or a filled `get` template file (`"original"=translation` lines), and preserves colours, `extra`, click/hover events and the modern/legacy representation.
+
+Typical workflows:
+- `get` → fill in the right side of each `"text"=translation` line → `apply -l template.txt`
+- `reskey` → translate the language JSON → `apply -l lang.json`
 
 ## Web console
 
@@ -69,7 +74,7 @@ python -m http.server 8000 --directory build/web/public
 It has four tabs:
 
 - **Upgrade** — paste commands or load `.mcfunction`/`.json` files, process one or many files, review warnings and line diffs, copy/download results, and optionally batch a folder.
-- **Translate** — `get`/`reskey`/`apply` modes, modern/legacy text-format selector, generated language JSON, an apply-mode language JSON input, multi-file namespaces, and optional folder mode.
+- **Translate** — `get`/`reskey`/`apply` modes, modern/legacy text-format selector, generated language JSON, an apply-mode language JSON or `get`-template input, multi-file namespaces, and optional folder mode.
 - **SNBT** — a CodeMirror editor plus an editable typed tree with manual text↔tree sync, pretty-format and compact (compress) actions, SNBT/JSON conversion (plain and typed), and `.dat`/`.nbt` import/export by file picker or drag-and-drop. The parser accepts the full current SNBT grammar (radix numbers, typed arrays, `bool()`/`uuid()`, `\N{...}` escapes, 512-level nesting) and rejects malformed input with positions.
 - **Tools** — card-based tools: chest NBT to `/item replace`, `pack.mcmeta` format upgrader (26.3/26.4 presets or custom major.minor), a text-component converter between legacy JSON and modern SNBT, and a dialog designer for all five dialog types. The designer edits the schema as a form, renders a live mock preview, imports/exports and validates JSON, safely simulates inputs and click actions (`run_command`/`suggest_command` only display the command, `open_url` asks before opening), and lists every translatable text field in a sidebar.
 
